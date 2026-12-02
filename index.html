@@ -2315,7 +2315,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var G = new Map(); PV.forEach(function (o) { var i = qInst(o.bn), g = G.get(i) || { i: i, ps: [], n: 0, done: 0 }; g.ps.push(o); g.n += o.n; g.done += o.done; G.set(i, g); });
     var open = S.iopen || {};
     return '<div class="qtree">' + Array.from(G.values()).sort(function (a, b) { return a.i === 'IA' ? 1 : b.i === 'IA' ? -1 : a.i.localeCompare(b.i); }).map(function (g) {
-      var nSel = g.ps.filter(function (o) { return S.prova.indexOf(o.k) >= 0; }).length, all = nSel === g.ps.length, isOpen = open[g.i] != null ? open[g.i] : PV.length <= 8;
+      var nSel = g.ps.filter(function (o) { return S.prova.indexOf(o.k) >= 0; }).length, all = nSel === g.ps.length, isOpen = !!open[g.i];
       return '<div class="qtarea' + (nSel ? ' sel' : '') + '"><div class="qtrow"><label class="qtck"><input type="checkbox" class="' + P + 'pi" data-v="' + esc(g.i) + '" aria-label="Todas de ' + esc(g.i) + '"' + (all ? ' checked' : '') + '></label>' +
         '<button class="qtbtn" data-act="qinst" data-id="' + P + '" data-v="' + esc(g.i) + '"><span class="qtn">' + esc(g.i) + '<span class="sub">' + g.ps.length + ' ' + plural(g.ps.length, 'prova', 'provas') + ' · ' + g.n + ' ' + plural(g.n, 'questão', 'questões') + '</span></span>' +
         '<span class="small qtst">' + (nSel && !all ? nSel + ' ' + plural(nSel, 'marcada', 'marcadas') : '') + '</span><span class="chip">' + (g.n ? Math.round(g.done / g.n * 100) : 0) + '%</span><span class="qtchev">' + (isOpen ? '▾' : '▸') + '</span></button></div>' +
@@ -3440,7 +3440,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         hd.sort(function (a, b) { return QS.get(a.id).due - QS.get(b.id).due; }); qStartIds(hd.map(function (q) { return q.id; }), 'rev'); return true;
       case 'qn': QV.n = +v; render(); return true;
       case 'qtopen': var TS = id === 'b' ? QB : QV; TS.open = TS.open || {}; TS.open[v] = !TS.open[v]; { var y1 = window.scrollY; render(); window.scrollTo(0, y1); } return true;
-      case 'qinst': var IS = id === 'b' ? QB : QV; IS.iopen = IS.iopen || {}; IS.iopen[v] = !(IS.iopen[v] != null ? IS.iopen[v] : qProvas().length <= 8); { var y2 = window.scrollY; render(); window.scrollTo(0, y2); } return true;
+      case 'qinst': var IS = id === 'b' ? QB : QV; IS.iopen = IS.iopen || {}; IS.iopen[v] = !IS.iopen[v]; { var y2 = window.scrollY; render(); window.scrollTo(0, y2); } return true;
       case 'qmode': QV.mode = v; try { localStorage.setItem(LS + '.qmode', v); } catch (e) {} render(); return true;
       case 'qmsortgo': QMK.src = 'sort'; go('qmock'); return true;
       case 'qpmock': QMK.src = 'prova'; QMK.pv = id; go('qmock'); return true;
