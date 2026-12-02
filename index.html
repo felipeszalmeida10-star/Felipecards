@@ -428,6 +428,8 @@ body.focus nav#tabs, body.focus nav#toptabs { display: none; }
 body.focus { padding-block: 14px calc(12px + env(safe-area-inset-bottom, 0px)); }
 body.focus .stbar { bottom: 0; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
 body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); min-height: max(220px, calc(100dvh - 200px)); }
+.qbacts { justify-content: space-between; align-items: center; }
+.qbconf { border: 1px solid var(--danger); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .gdist { display: flex; flex-direction: column; gap: 6px; }
 .gd { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .gdl { width: 92px; flex: none; color: var(--muted); }
@@ -2276,45 +2278,48 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var f = qEff(), p = [], cut = function (a, lab) { if (a.length) p.push(a.length > 2 ? a.length + ' ' + lab : a.join(', ')); };
     cut(f.area, 'áreas'); cut(f.tm, 'temas'); cut(f.prova, 'provas'); return p.join(' · ');
   }
-  function qTreeHtml() {
-    var w = norm(QV.tq || ''), A = qMemo('tree', '', function () {
+  function qTreeHtml(S, P) {
+    S = S || QV; P = P || 'q';
+    var w = norm(S.tq || ''), A = qMemo('tree', '', function () {
       var A0 = new Map(); Q.forEach(function (q) { if (q.bad) return; var a = q.ar || 'Sem área', t = q.tm || 'Sem tema', o = A0.get(a) || { n: 0, tm: new Map() }; o.n++; o.tm.set(t, (o.tm.get(t) || 0) + 1); A0.set(a, o); }); return A0;
     });
-    var open = QV.open || {}, rows = Array.from(A.entries()).sort(function (x, y) { return y[1].n - x[1].n || x[0].localeCompare(y[0]); }).map(function (x) {
-      var a = x[0], o = x[1], aSel = QV.area.indexOf(a) >= 0, tms = Array.from(o.tm.entries()).sort(function (p1, p2) { return p1[0].localeCompare(p2[0]); });
+    var open = S.open || {}, rows = Array.from(A.entries()).sort(function (x, y) { return y[1].n - x[1].n || x[0].localeCompare(y[0]); }).map(function (x) {
+      var a = x[0], o = x[1], aSel = S.area.indexOf(a) >= 0, tms = Array.from(o.tm.entries()).sort(function (p1, p2) { return p1[0].localeCompare(p2[0]); });
       var aHit = !w || norm(a).indexOf(w) >= 0, tHits = w ? tms.filter(function (t) { return norm(t[0]).indexOf(w) >= 0; }) : tms;
       if (w && !aHit && !tHits.length) return '';
-      var shown = w && !aHit ? tHits : tms, tSel = tms.filter(function (t) { return QV.tm.indexOf(t[0]) >= 0; }).length, isOpen = w ? true : !!open[a];
-      return '<div class="qtarea' + (aSel || tSel ? ' sel' : '') + '"><div class="qtrow"><label class="qtck"><input type="checkbox" class="qta" data-v="' + esc(a) + '" aria-label="Área inteira: ' + esc(a) + '"' + (aSel ? ' checked' : '') + '></label>' +
-        '<button class="qtbtn" data-act="qtopen" data-v="' + esc(a) + '"><span class="qtn">' + esc(a) + '</span>' +
+      var shown = w && !aHit ? tHits : tms, tSel = tms.filter(function (t) { return S.tm.indexOf(t[0]) >= 0; }).length, isOpen = w ? true : !!open[a];
+      return '<div class="qtarea' + (aSel || tSel ? ' sel' : '') + '"><div class="qtrow"><label class="qtck"><input type="checkbox" class="' + P + 'ta" data-v="' + esc(a) + '" aria-label="Área inteira: ' + esc(a) + '"' + (aSel ? ' checked' : '') + '></label>' +
+        '<button class="qtbtn" data-act="qtopen" data-id="' + P + '" data-v="' + esc(a) + '"><span class="qtn">' + esc(a) + '</span>' +
         '<span class="small qtst">' + (aSel ? 'área toda' : tSel ? tSel + ' ' + plural(tSel, 'tema', 'temas') : '') + '</span><span class="chip">' + o.n + '</span><span class="qtchev">' + (isOpen ? '▾' : '▸') + '</span></button></div>' +
         (isOpen ? '<div class="qttemas">' + shown.map(function (t) {
-            return '<label class="ck qfck"><input type="checkbox" class="qtt" data-v="' + esc(t[0]) + '"' + (aSel || QV.tm.indexOf(t[0]) >= 0 ? ' checked' : '') + (aSel ? ' disabled' : '') + '><span>' + esc(t[0]) + ' <span class="muted small">' + t[1] + '</span></span></label>';
+            return '<label class="ck qfck"><input type="checkbox" class="' + P + 'tt" data-v="' + esc(t[0]) + '"' + (aSel || S.tm.indexOf(t[0]) >= 0 ? ' checked' : '') + (aSel ? ' disabled' : '') + '><span>' + esc(t[0]) + ' <span class="muted small">' + t[1] + '</span></span></label>';
           }).join('') + '</div>' : '') + '</div>';
     }).join('');
-    return rows ? '<div class="qtree">' + rows + '</div>' : '<p class="small muted">Nenhuma área ou tema com “' + esc(QV.tq) + '”.</p>';
+    return rows ? '<div class="qtree">' + rows + '</div>' : '<p class="small muted">Nenhuma área ou tema com “' + esc(S.tq) + '”.</p>';
   }
   // Provas agrupadas por instituição (IA, SUS-BA, ENARE…). Com busca: lista direta das provas que batem.
-  function qProvaRow(o, inst) {
+  function qProvaRow(o, inst, S, P) {
+    S = S || QV; P = P || 'q';
     var lab = inst == null ? o.k : o.bn && o.bn !== inst ? o.bn.replace(new RegExp('^' + inst.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+[-–]\\s+'), '') + (o.yr ? ' ' + o.yr : '') : (o.yr || o.k);
-    return '<div class="qprow"><label class="qtck"><input type="checkbox" class="qpp" data-v="' + esc(o.k) + '" aria-label="Marcar ' + esc(o.k) + '"' + (QV.prova.indexOf(o.k) >= 0 ? ' checked' : '') + '></label>' +
-      '<button class="qpbtn" data-act="qprova" data-id="' + esc(o.k) + '"><span class="qtn">' + esc(lab) + '<span class="sub">' + o.n + ' ' + plural(o.n, 'questão', 'questões') + ' · ' + o.done + ' ' + plural(o.done, 'feita', 'feitas') + (o.na ? ' · ' + pctTxt(o.ok, o.na) + ' de acerto' : '') + '</span></span><span class="chip">' + (o.n ? Math.round(o.done / o.n * 100) : 0) + '%</span><span class="qtchev">›</span></button></div>';
+    return '<div class="qprow"><label class="qtck"><input type="checkbox" class="' + P + 'pp" data-v="' + esc(o.k) + '" aria-label="Marcar ' + esc(o.k) + '"' + (S.prova.indexOf(o.k) >= 0 ? ' checked' : '') + '></label>' +
+      '<button class="qpbtn" data-act="' + (P === 'q' ? 'qprova' : 'qbptog') + '" data-id="' + esc(o.k) + '"><span class="qtn">' + esc(lab) + '<span class="sub">' + o.n + ' ' + plural(o.n, 'questão', 'questões') + ' · ' + o.done + ' ' + plural(o.done, 'feita', 'feitas') + (o.na ? ' · ' + pctTxt(o.ok, o.na) + ' de acerto' : '') + '</span></span><span class="chip">' + (o.n ? Math.round(o.done / o.n * 100) : 0) + '%</span><span class="qtchev">›</span></button></div>';
   }
-  function qProvaListHtml(PV) {
+  function qProvaListHtml(PV, S, P) {
+    S = S || QV; P = P || 'q';
     PV = PV || qProvas(); if (!PV.length) return '<p class="small muted">Nenhuma prova importada ainda.</p>';
-    var w = norm(QV.pq || '');
+    var w = norm(S.pq || '');
     if (w) {
       var hit = PV.filter(function (o) { return norm(o.k).indexOf(w) >= 0; }), more = hit.length - 60;
-      return hit.length ? '<div class="qtree">' + hit.slice(0, 60).map(function (o) { return qProvaRow(o, null); }).join('') + '</div>' + (more > 0 ? '<p class="small muted">E mais ' + more + '. Refine a busca.</p>' : '') : '<p class="small muted">Nenhuma prova com “' + esc(QV.pq) + '”.</p>';
+      return hit.length ? '<div class="qtree">' + hit.slice(0, 60).map(function (o) { return qProvaRow(o, null, S, P); }).join('') + '</div>' + (more > 0 ? '<p class="small muted">E mais ' + more + '. Refine a busca.</p>' : '') : '<p class="small muted">Nenhuma prova com “' + esc(S.pq) + '”.</p>';
     }
     var G = new Map(); PV.forEach(function (o) { var i = qInst(o.bn), g = G.get(i) || { i: i, ps: [], n: 0, done: 0 }; g.ps.push(o); g.n += o.n; g.done += o.done; G.set(i, g); });
-    var open = QV.iopen || {};
+    var open = S.iopen || {};
     return '<div class="qtree">' + Array.from(G.values()).sort(function (a, b) { return a.i === 'IA' ? 1 : b.i === 'IA' ? -1 : a.i.localeCompare(b.i); }).map(function (g) {
-      var nSel = g.ps.filter(function (o) { return QV.prova.indexOf(o.k) >= 0; }).length, all = nSel === g.ps.length, isOpen = open[g.i] != null ? open[g.i] : PV.length <= 8;
-      return '<div class="qtarea' + (nSel ? ' sel' : '') + '"><div class="qtrow"><label class="qtck"><input type="checkbox" class="qpi" data-v="' + esc(g.i) + '" aria-label="Todas de ' + esc(g.i) + '"' + (all ? ' checked' : '') + '></label>' +
-        '<button class="qtbtn" data-act="qinst" data-v="' + esc(g.i) + '"><span class="qtn">' + esc(g.i) + '<span class="sub">' + g.ps.length + ' ' + plural(g.ps.length, 'prova', 'provas') + ' · ' + g.n + ' ' + plural(g.n, 'questão', 'questões') + '</span></span>' +
+      var nSel = g.ps.filter(function (o) { return S.prova.indexOf(o.k) >= 0; }).length, all = nSel === g.ps.length, isOpen = open[g.i] != null ? open[g.i] : PV.length <= 8;
+      return '<div class="qtarea' + (nSel ? ' sel' : '') + '"><div class="qtrow"><label class="qtck"><input type="checkbox" class="' + P + 'pi" data-v="' + esc(g.i) + '" aria-label="Todas de ' + esc(g.i) + '"' + (all ? ' checked' : '') + '></label>' +
+        '<button class="qtbtn" data-act="qinst" data-id="' + P + '" data-v="' + esc(g.i) + '"><span class="qtn">' + esc(g.i) + '<span class="sub">' + g.ps.length + ' ' + plural(g.ps.length, 'prova', 'provas') + ' · ' + g.n + ' ' + plural(g.n, 'questão', 'questões') + '</span></span>' +
         '<span class="small qtst">' + (nSel && !all ? nSel + ' ' + plural(nSel, 'marcada', 'marcadas') : '') + '</span><span class="chip">' + (g.n ? Math.round(g.done / g.n * 100) : 0) + '%</span><span class="qtchev">' + (isOpen ? '▾' : '▸') + '</span></button></div>' +
-        (isOpen ? '<div class="qtsub">' + g.ps.map(function (o) { return qProvaRow(o, g.i); }).join('') + '</div>' : '') + '</div>';
+        (isOpen ? '<div class="qtsub">' + g.ps.map(function (o) { return qProvaRow(o, g.i, S, P); }).join('') + '</div>' : '') + '</div>';
     }).join('') + '</div>';
   }
   function qFiltSummary() {
@@ -3150,6 +3155,13 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       : '<p class="ask">Confirmar com que certeza?</p><div class="qcert">' + [1, 2, 3].map(function (c) { return '<button class="btn' + (c === 1 ? ' primary' : '') + '" data-act="qconf" data-v="' + c + '">' + QCERT[c] + '</button>'; }).join('') + '</div>') + '</div>';
     return h;
   }
+  // Banco de questões: filtros próprios (os mesmos seletores do painel, mas separados dele).
+  var QB = { mode: 'todas', area: [], tm: [], prova: [], open: {}, iopen: {}, tq: '', pq: '' };
+  function qbSel(q) {
+    if ((QB.area.length || QB.tm.length) && QB.area.indexOf(q.ar || 'Sem área') < 0 && QB.tm.indexOf(q.tm || 'Sem tema') < 0) return false;
+    if (QB.prova.length && QB.prova.indexOf(qProva(q)) < 0) return false;
+    return true;
+  }
   function qFiltered() {
     var w = qWords(QV.q), out = [];
     Q.forEach(function (q) {
@@ -3158,6 +3170,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       if (QV.filt === 'err' && !(s && s.n > s.ok)) return;
       if (QV.filt === 'new' && s && s.n) return;
       if (QV.filt === 'bad' && !q.bad) return;
+      if (!qbSel(q)) return;
       if (w.length) { var hay = norm(plain(q.e + ' ' + q.a.join(' ') + ' ' + q.src + ' ' + q.tm + ' ' + q.ar)); for (var i = 0; i < w.length; i++) if (hay.indexOf(w[i]) < 0) return; }
       out.push(q);
     });
@@ -3170,14 +3183,28 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       return '<button class="item" data-act="qview" data-id="' + q.id + '"><div class="tx"><span class="t">' + esc(plain(q.e).replace(/\s+/g, ' ').slice(0, 110)) + '</span><span class="sub">' + esc(q.src) + (q.tm ? ' · ' + esc(q.tm) : '') + ' · ' + st + (qDeck(q) ? '' : ' · sem baralho') + (q.bad ? ' · ⚠ mal feita' : '') + '</span></div></button>';
     }).join('');
     if (list.length > QV.shown) h += '<button class="btn" data-act="qmore">Mostrar mais</button>';
-    return (h || '<p class="small muted">Nenhuma questão.</p>') + '<p class="small muted">' + list.length + ' ' + plural(list.length, 'questão', 'questões') + '</p>' +
-      (list.length ? '<button class="btn danger sm" data-act="qdelmany">' + (confirmKey === 'qdelmany' ? 'Toque de novo: apagar ' + list.length + ' de vez' : 'Apagar as ' + list.length + ' listadas') + '</button>' : '');
+    var n = list.length, big = n > 50, acts;
+    if (!n) acts = '<p class="small muted">Nenhuma questão com esses filtros.</p>';
+    else if (confirmKey === 'qdelmany') acts = '<div class="qbconf"><p class="small"><b>Apagar ' + n + ' ' + plural(n, 'questão', 'questões') + ' de vez?</b> Some o texto, as respostas e o agendamento delas.</p>' +
+      (big ? '<input type="text" id="qb-del" placeholder="Digite APAGAR para confirmar" autocomplete="off" autocapitalize="characters">' : '') +
+      '<div class="row"><button class="btn" data-act="qdelno" style="flex:1">Cancelar</button><button class="btn danger" data-act="qdelmany" style="flex:1">Apagar ' + n + '</button></div></div>';
+    else acts = '<div class="row qbacts"><span class="small"><b>' + n + '</b> ' + plural(n, 'questão', 'questões') + '</span>' +
+      '<span class="row" style="gap:6px;flex:none"><button class="btn sm primary" data-act="qbsolve">Resolver</button><button class="btn sm danger" data-act="qdelmany">Apagar</button></span></div>';
+    return acts + (h ? '<div class="list">' + h + '</div>' : '');
   }
   function vQBank() {
     return '<div class="sbar"><button class="btn ghost" data-act="qback">← Questões</button><button class="btn primary sm" data-act="qnew">+ Nova questão</button></div><h1>Banco de questões</h1>' +
       '<div class="panel"><input type="search" id="qb-q" placeholder="Buscar no enunciado, fonte, tema…" value="' + esc(QV.q) + '">' +
       '<select id="qb-f"><option value="">Todas</option><option value="err"' + (QV.filt === 'err' ? ' selected' : '') + '>Já errei</option><option value="new"' + (QV.filt === 'new' ? ' selected' : '') + '>Nunca feitas</option><option value="none"' + (QV.filt === 'none' ? ' selected' : '') + '>Sem baralho</option><option value="bad"' + (QV.filt === 'bad' ? ' selected' : '') + '>Mal feitas</option></select>' +
-      '<div class="list" id="qblist">' + qBankList() + '</div></div>';
+      '<div class="seg qmode" role="group">' + [['todas', 'Todas'], ['tema', 'Por tema'], ['prova', 'Por prova']].map(function (o) { return '<button data-act="qbmode" data-v="' + o[0] + '" aria-pressed="' + (QB.mode === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+      (QB.mode === 'tema' ? '<input type="search" id="bts" class="qsearch" placeholder="Buscar área ou tema" value="' + esc(QB.tq) + '" autocomplete="off"><div id="btlist">' + qTreeHtml(QB, 'b') + '</div>' : '') +
+      (QB.mode === 'prova' ? '<input type="search" id="bps" class="qsearch" placeholder="Buscar prova (banca, ano)" value="' + esc(QB.pq) + '" autocomplete="off"><div id="bplist">' + qProvaListHtml(null, QB, 'b') + '</div>' : '') +
+      (qbDesc() ? '<p class="small">Marcadas: ' + esc(qbDesc()) + ' · <button class="linkbtn" data-act="qbclear">limpar</button></p>' : '') +
+      '</div><div class="panel" id="qblist">' + qBankList() + '</div>';
+  }
+  function qbDesc() {
+    var p = [], cut = function (a, lab) { if (a.length) p.push(a.length > 2 ? a.length + ' ' + lab : a.join(', ')); };
+    cut(QB.area, 'áreas'); cut(QB.tm, 'temas'); cut(QB.prova, 'provas'); return p.join(' · ');
   }
   function vQImport() {
     var P = qPlan(), pv = '';
@@ -3412,8 +3439,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         var hd = [], hn = Date.now(); Q.forEach(function (q) { if (q.bad) return; var s1 = QS.get(q.id); if (s1 && s1.n && !s1.done && s1.step >= 0 && s1.due <= hn) hd.push(q); });
         hd.sort(function (a, b) { return QS.get(a.id).due - QS.get(b.id).due; }); qStartIds(hd.map(function (q) { return q.id; }), 'rev'); return true;
       case 'qn': QV.n = +v; render(); return true;
-      case 'qtopen': QV.open = QV.open || {}; QV.open[v] = !QV.open[v]; { var y1 = window.scrollY; render(); window.scrollTo(0, y1); } return true;
-      case 'qinst': QV.iopen = QV.iopen || {}; QV.iopen[v] = !(QV.iopen[v] != null ? QV.iopen[v] : qProvas().length <= 8); { var y2 = window.scrollY; render(); window.scrollTo(0, y2); } return true;
+      case 'qtopen': var TS = id === 'b' ? QB : QV; TS.open = TS.open || {}; TS.open[v] = !TS.open[v]; { var y1 = window.scrollY; render(); window.scrollTo(0, y1); } return true;
+      case 'qinst': var IS = id === 'b' ? QB : QV; IS.iopen = IS.iopen || {}; IS.iopen[v] = !(IS.iopen[v] != null ? IS.iopen[v] : qProvas().length <= 8); { var y2 = window.scrollY; render(); window.scrollTo(0, y2); } return true;
       case 'qmode': QV.mode = v; try { localStorage.setItem(LS + '.qmode', v); } catch (e) {} render(); return true;
       case 'qmsortgo': QMK.src = 'sort'; go('qmock'); return true;
       case 'qpmock': QMK.src = 'prova'; QMK.pv = id; go('qmock'); return true;
@@ -3489,10 +3516,18 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       case 'qdel':
         if (confirmKey !== 'qdel') { confirmKey = 'qdel'; render(); return true; }
         if (editing2 && editing2.id != null) qDeleteOne(editing2.id); else { editing2 = null; confirmKey = ''; render(); } return true;
+      case 'qbmode': QB.mode = v; confirmKey = ''; render(); return true;
+      case 'qbclear': QB.area = []; QB.tm = []; QB.prova = []; confirmKey = ''; QV.shown = 60; render(); return true;
+      case 'qbsolve': var bs = qFiltered().filter(function (x) { return !x.bad; }).sort(function (a, b) { return qProva(a).localeCompare(qProva(b)) || qNum(a) - qNum(b) || a.id - b.id; }).map(function (x) { return x.id; }); qStartIds(bs, 'banco'); return true;
+      case 'qbptog': var bk = id, bi = QB.prova.indexOf(bk); if (bi >= 0) QB.prova.splice(bi, 1); else QB.prova.push(bk); confirmKey = ''; QV.shown = 60; { var yb = window.scrollY; render(); window.scrollTo(0, yb); } return true;
+      case 'qdelno': confirmKey = ''; document.getElementById('qblist').innerHTML = qBankList(); return true;
       case 'qdelmany':
-        if (confirmKey !== 'qdelmany') { confirmKey = 'qdelmany'; document.getElementById('qblist').innerHTML = qBankList(); return true; }
-        var dl = qFiltered().map(function (x) { return x.id; }); confirmKey = '';
+        if (confirmKey !== 'qdelmany') { confirmKey = 'qdelmany'; document.getElementById('qblist').innerHTML = qBankList(); var dc = document.getElementById('qb-del'); if (dc) dc.focus(); return true; }
+        var dl = qFiltered().map(function (x) { return x.id; });
+        if (dl.length > 50) { var dcf = document.getElementById('qb-del'); if (!dcf || dcf.value.trim().toUpperCase() !== 'APAGAR') { toast('Digite APAGAR para confirmar'); if (dcf) dcf.focus(); return true; } }
+        confirmKey = '';
         if (dl.length === Q.size) qWipe(); else qDelete(dl);
+        QB.prova = QB.prova.filter(function (k) { return qProvas().some(function (o) { return o.k === k; }); }); QV.prova = QV.prova.filter(function (k) { return qProvas().some(function (o) { return o.k === k; }); });
         render(); toast(dl.length + ' ' + plural(dl.length, 'questão apagada', 'questões apagadas')); return true;
       case 'qmore': QV.shown += 60; document.getElementById('qblist').innerHTML = qBankList(); return true;
       case 'qdoimport': qDoImport(); return true;
@@ -3513,6 +3548,19 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         if (t.checked) { QV.area.push(tv); var ofA = new Set(); Q.forEach(function (q) { if ((q.ar || 'Sem área') === tv) ofA.add(q.tm || 'Sem tema'); }); QV.tm = QV.tm.filter(function (x) { return !ofA.has(x); }); }
       } else { QV.tm = QV.tm.filter(function (x) { return x !== tv; }); if (t.checked) QV.tm.push(tv); }
       var y0 = window.scrollY; render(); window.scrollTo(0, y0);
+    }
+    else if (t.classList && (t.classList.contains('bta') || t.classList.contains('btt'))) {
+      var bv = t.getAttribute('data-v');
+      if (t.classList.contains('bta')) {
+        QB.area = QB.area.filter(function (x) { return x !== bv; });
+        if (t.checked) { QB.area.push(bv); var ofB = new Set(); Q.forEach(function (q) { if ((q.ar || 'Sem área') === bv) ofB.add(q.tm || 'Sem tema'); }); QB.tm = QB.tm.filter(function (x) { return !ofB.has(x); }); }
+      } else { QB.tm = QB.tm.filter(function (x) { return x !== bv; }); if (t.checked) QB.tm.push(bv); }
+      confirmKey = ''; QV.shown = 60; var yb1 = window.scrollY; render(); window.scrollTo(0, yb1);
+    }
+    else if (t.classList && (t.classList.contains('bpp') || t.classList.contains('bpi'))) {
+      var bp0 = t.getAttribute('data-v'), bks = t.classList.contains('bpp') ? [bp0] : qProvas().filter(function (o) { return qInst(o.bn) === bp0; }).map(function (o) { return o.k; });
+      QB.prova = QB.prova.filter(function (x) { return bks.indexOf(x) < 0; }); if (t.checked) QB.prova = QB.prova.concat(bks);
+      confirmKey = ''; QV.shown = 60; var yb2 = window.scrollY; render(); window.scrollTo(0, yb2);
     }
     else if (t.classList && (t.classList.contains('qpp') || t.classList.contains('qpi'))) {
       var pv0 = t.getAttribute('data-v'), ks = t.classList.contains('qpp') ? [pv0] : qProvas().filter(function (o) { return qInst(o.bn) === pv0; }).map(function (o) { return o.k; });
@@ -3541,6 +3589,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     return true;
   }
   function qInput(t, id) {
+    if (id === 'bts') { QB.tq = t.value; var btl = document.getElementById('btlist'); if (btl) btl.innerHTML = qTreeHtml(QB, 'b'); return true; }
+    if (id === 'bps') { QB.pq = t.value; var bpl = document.getElementById('bplist'); if (bpl) bpl.innerHTML = qProvaListHtml(null, QB, 'b'); return true; }
+    if (id === 'qb-del') return true;
     if (id === 'qts') { QV.tq = t.value; var tl = document.getElementById('qtlist'); if (tl) tl.innerHTML = qTreeHtml(); return true; }
     if (id === 'qps') { QV.pq = t.value; var pl = document.getElementById('qplist'); if (pl) pl.innerHTML = qProvaListHtml(); return true; }
     if (id === 'qb-q') { QV.q = t.value; QV.shown = 60; confirmKey = ''; document.getElementById('qblist').innerHTML = qBankList(); return true; }
