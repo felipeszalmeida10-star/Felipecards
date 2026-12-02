@@ -3135,7 +3135,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (sh) {
       var okA = !!e[2], ch = e[3] === 3;
       h += '<div class="qres ' + (okA && !ch ? 'ok' : 'bad') + '">' + (okA ? (ch ? 'Acertou no chute: volta para revisão' : e[3] === 2 ? 'Acertou, mas ficou entre duas: volta para revisão' : 'Acertou') : (e[4] < 0 ? 'Em branco. Resposta: ' : 'Errou. Resposta: ') + LET.charAt(q.g)) + (+e[7] > 0 ? '<span class="qtime">' + fmtClock(e[7]) + '</span>' : '') + '</div>' +
-        (QSS.undo && !QSS.review ? '<button class="btn ghost sm qundo" data-act="qundoans">↶ Desfazer resposta (marquei a certeza errada)</button>' : '');
+        (QSS.undo && !QSS.review ? '<button class="btn ghost sm qundo" data-act="qundoans">↶ Desfazer resposta (marquei a certeza errada)</button>' : '') +
+        '<button class="btn ghost sm" data-act="qview" data-id="' + q.id + '">Editar ou apagar esta questão</button>';
       if (q.c) h += '<div class="extra">' + fmt(q.c) + '</div>';
       if (!okA || ch || e[3] === 2) {
         h += '<div class="qwhy"><span class="lab">Por que errou?</span><div class="row wrap">' + [1, 2, 3, 4, 5, 6].map(function (i) { return '<button class="qtag' + (i === 6 ? ' qbadt' : '') + (e[5] === i ? ' on' : '') + '" data-act="qmot" data-v="' + i + '">' + QMOT[i] + '</button>'; }).join('') + '</div>' +
@@ -3337,7 +3338,20 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<datalist id="qe-tml">' + Array.from(temas).sort().map(function (a) { return '<option value="' + esc(a) + '">'; }).join('') + '</datalist>' +
       (X.id != null ? '<label class="ck"><input type="checkbox" id="qe-bad"' + (X.bad ? ' checked' : '') + '><span>Questão mal feita<br><span class="small muted">Sai das sessões e das estatísticas.</span></span></label>' : '') +
       '<button class="btn primary" data-act="qesave">Salvar</button>' +
-      (X.id != null ? '<p class="small muted">Editar não apaga o histórico de respostas desta questão.</p>' : '');
+      (X.id != null ? '<p class="small muted">Editar não apaga o histórico de respostas desta questão.</p>' +
+        '' : '');
+  }
+  // Apaga uma questão: o texto, a imagem, o agendamento e as respostas dela.
+  function qDeleteOne(id) {
+    var ns = []; QA.forEach(function (e, n) { if (e && e[0] === id) { delete QA[n]; ns.push(n); } });
+    qDelete([id]); if (ns.length) pQA(ns);
+    editing2 = null; confirmKey = '';
+    if (view === 'qsolve' && QSS && !QSS.end && QSS.ids[QSS.i] === id) {
+      QSS.ids.splice(QSS.i, 1);
+      while (QSS.i < QSS.ids.length && !Q.has(QSS.ids[QSS.i])) QSS.i++;
+      if (QSS.i >= QSS.ids.length) QSS.end = true; else qPrep();
+    }
+    toast('Questão apagada'); render();
   }
   function qEditSave() {
     qEditSync(); var X = editing2;
@@ -3466,6 +3480,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       case 'qnew': qEditOpen(null); return true;
       case 'qedit': qEditOpen(+id); return true;
       case 'qesave': qEditSave(); return true;
+      case 'qedel': if (confirmKey !== 'qedel') { qEditSync(); confirmKey = 'qedel'; render(); return true; } if (editing2 && editing2.id != null) qDeleteOne(editing2.id); return true;
       case 'qeimgrm': qEditSync(); editing2.img = null; render(); return true;
       case 'qbadtg': var qb = Q.get(+id); if (qb) { qSetBad(qb, !qb.bad, null); toast(qb.bad ? 'Marcada como mal feita' : 'Desmarcada: volta a contar'); render(); } return true;
       case 'qautolink':
@@ -3473,7 +3488,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         pSettings(['qMap']); pQ(qAutoIds); toast(nA + ' ' + plural(nA, 'questão ligada', 'questões ligadas') + ' em ' + nT + ' ' + plural(nT, 'tema', 'temas')); render(); return true;
       case 'qdel':
         if (confirmKey !== 'qdel') { confirmKey = 'qdel'; render(); return true; }
-        if (editing2) qDelete([editing2.id]); editing2 = null; confirmKey = ''; render(); toast('Questão apagada'); return true;
+        if (editing2 && editing2.id != null) qDeleteOne(editing2.id); else { editing2 = null; confirmKey = ''; render(); } return true;
       case 'qdelmany':
         if (confirmKey !== 'qdelmany') { confirmKey = 'qdelmany'; document.getElementById('qblist').innerHTML = qBankList(); return true; }
         var dl = qFiltered().map(function (x) { return x.id; }); confirmKey = '';
@@ -3826,9 +3841,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var out = top + '<span class="kind">' + esc(ST.kind) + ' · Rodada: ' + (rd.done + 1) + ' / ' + tot + '</span>' +
       '<button class="btn ghost" data-act="undo"' + (ST.undo.length ? '' : ' disabled') + '>Desfazer</button></div>';
     out += '<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="' + tot + '" aria-valuenow="' + rd.done + '"><i style="width:' + Math.round(rd.done / tot * 100) + '%"></i></div>';
-    out += '<div class="where">' + esc(ST.mix || !ST.scope || ST.scope.size > 1 ? deckPath(dk(c)) : scopeLabel()) + '</div>';
+    out += '<div class="where">' + esc(ST.mix || !ST.scope || ST.scope.size > 1 ? deckPath(dk(c)) : scopeLabel()) + ' · <button class="lnk" data-act="edit" data-id="' + c.id + '">editar</button></div>';
     if (ST.kind === 'Adiantado' && ST.extra === 'ahead') out += '<div class="where" style="color:var(--g2)">Revisão adiantada · estudo extra, conta no agendamento</div>';
-    if (isLeech(c)) out += '<div class="where" style="color:var(--danger)">⚠ Cartão-problema · esquecido ' + leechN(c) + ' vezes · <button class="lnk" data-act="leechok" data-id="' + c.id + '">não é problema</button> · <button class="lnk" data-act="edit" data-id="' + c.id + '">editar</button></div>';
+    if (isLeech(c)) out += '<div class="where" style="color:var(--danger)">⚠ Cartão-problema · esquecido ' + leechN(c) + ' vezes · <button class="lnk" data-act="leechok" data-id="' + c.id + '">não é problema</button></div>';
     var sa = ST.anim || ''; ST.anim = '';
     var lgS = lastG(c);
     out += '<article class="card' + (lgS ? ' lgc g' + lgS : '') + (sa === 'cin-r' || sa === 'cin-l' ? ' ' + sa : '') + '"' + (ST.shown ? '' : ' data-act="reveal"') + '>' + lgBand(c) + '<div class="fr"><div class="lab">Frente</div><div class="ct">' + fmt(c.f) + '</div>' + (c.hf ? imgTag(c.id + '_f') : '') + (c.af ? audTag(c.id + '_af') : '') + '</div>';
