@@ -851,6 +851,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   }
   var QUOTA = null;   // espaço da conta cheio (o servidor recusou uma gravação por limite)
   function quotaHtml() {
+    if (QUOTA && BACKEND === 'firebase') return '<div class="panel" style="border-color:var(--danger)"><h2>Limite do plano grátis do Firebase</h2><p class="small">O Firebase recusou gravações: passou do espaço (1 GB) ou do uso do dia (50 mil leituras / 20 mil gravações). O que você fizer agora pode não ser salvo na nuvem. <b>Exporte um backup agora.</b> Se for o uso do dia, volta sozinho de madrugada (4h ou 5h); para nunca mais acontecer, ative o plano Blaze no console do Firebase (paga só o que passar do grátis, centavos por mês).</p>' +
+      '<button class="btn primary" data-act="expjson">Exportar backup agora</button></div>';
     return QUOTA ? '<div class="panel" style="border-color:var(--danger)"><h2>Espaço da conta cheio</h2><p class="small">O armazenamento deste app na sua conta chegou ao limite, e parte do que você fez pode não ter sido salva. <b>Exporte um backup agora</b> para não perder nada; depois me chame (no Claude) para liberar espaço.</p>' +
       '<button class="btn primary" data-act="expjson">Exportar backup agora</button></div>' : '';
   }
@@ -1994,6 +1996,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     });
     RL.forEach(function (e, i) { if (!e) return; var k = 'rl_' + Math.floor(i / RLCH), d = m.get(k) || {}; d['e' + i] = e; m.set(k, d); });
     qDocs(m);
+    if (FBBIG) m.set('meta', { layout: 2 });
     return m;
   }
   // Apaga as imagens guardadas no aparelho; com keepQ, mantém as das questões (chaves q123).
@@ -4273,6 +4276,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<button class="btn" data-act="expcsv">Exportar só texto (.csv)</button><p class="small muted">Três colunas, separadas por ponto e vírgula: Frente;Verso;Extra.</p></div>';
     var bh = bootHist(), bavg = bh.length ? bh.reduce(function (a, b) { return a + b; }, 0) / bh.length : 0, sec1 = function (ms) { return String(Math.round(ms / 100) / 10).replace('.', ',') + ' s'; };
     h += fbPanel();
+    h += '<div class="panel"><h2>Atalhos de teclado</h2><p class="small muted">Para tablet com teclado ou computador.</p><p class="small"><b>Cartões:</b> espaço ou Enter mostra a resposta · 1 a 5 dá a nota · Z desfaz.<br><b>Questões:</b> A a E escolhe · 1 sabia, 2 entre duas, 3 chutei · Enter ou → próxima.<br><b>Simulado:</b> A a E marca · ← → muda de questão.</p></div>';
     h += '<div class="panel"><h2>Dados</h2><p class="small muted">' + cards.size + ' cartões. ' + (mode === 'db' ? (BACKEND === 'firebase' ? 'Guardados no seu projeto Firebase, com cópia neste aparelho.' : 'Guardados na sua conta Claude, privados para você.') : 'Guardados só neste navegador; limpar os dados do site apaga tudo.') + '</p>' +
       (BOOTMS ? '<p class="small muted">Abertura: <b>' + sec1(BOOTMS) + '</b> nesta vez' + (bh.length > 1 ? ' · média das últimas ' + bh.length + ': ' + sec1(bavg) : '') + ' (' + BOOTDOCS + ' documentos carregados).</p>' : '') +
       '<button class="btn danger" data-act="wipe">' + (confirmKey === 'wipe' ? 'Toque de novo para apagar tudo' : 'Apagar todos os cartões') + '</button></div>';
@@ -5033,10 +5037,27 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       else if ((ev.key === ' ' || ev.key === 'Enter') && !BR.shown) { ev.preventDefault(); BR.shown = true; BR.anim = 'ans'; render(); requestAnimationFrame(revealScroll); }
       return;
     }
-    if (view !== 'study' || editing || !ST.cur) return;
     var tag = (ev.target && ev.target.tagName) || ''; if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var tap = function (sel) { var el = document.querySelector(sel); if (el && !el.disabled) { ev.preventDefault(); el.click(); return true; } return false; };
+    // Questões: A–E escolhe a alternativa; 1–3 certeza (sabia / entre duas / chutei); Enter ou → próxima.
+    if ((view === 'qsolve' || view === 'qmockrun') && !editing && !editing2) {
+      var li = ev.key.length === 1 ? LET.indexOf(ev.key.toUpperCase()) : -1;
+      if (li >= 0) { tap('#app [data-act="' + (view === 'qsolve' ? 'qpick' : 'qmpick') + '"][data-v="' + li + '"]'); return; }
+      if (view === 'qsolve') {
+        if (/^[1-3]$/.test(ev.key)) { tap('#app [data-act="qconf"][data-v="' + ev.key + '"]'); return; }
+        if (ev.key === 'Enter' || ev.key === 'ArrowRight') { tap('#app [data-act="qnext"]'); return; }
+      } else {
+        var mk = settings.qMock;
+        if (mk && ev.key === 'ArrowRight' && mk.i + 1 < mk.ids.length) { ev.preventDefault(); qmGo(mk.i + 1); return; }
+        if (mk && ev.key === 'ArrowLeft' && mk.i > 0) { ev.preventDefault(); qmGo(mk.i - 1); return; }
+      }
+      return;
+    }
+    if (view !== 'study' || editing || !ST.cur) return;
     if (!ST.shown && (ev.key === ' ' || ev.key === 'Enter')) { ev.preventDefault(); ST.shown = true; ST.anim = 'ans'; render(); requestAnimationFrame(revealScroll); }
     else if (ST.shown && /^[1-5]$/.test(ev.key)) { rate(+ev.key); }
+    else if (ev.key === 'z' || ev.key === 'Z' || ev.key === 'Backspace') { tap('#app [data-act="undo"]'); }
   });
 
   /* ===================== Início ===================== */
@@ -5105,6 +5126,16 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     function from(base, sfx) { return loadScript(base + 'firebase-app-compat' + sfx).then(function () { return Promise.all([loadScript(base + 'firebase-auth-compat' + sfx), loadScript(base + 'firebase-firestore-compat' + sfx)]); }); }
     return from('https://cdnjs.cloudflare.com/ajax/libs/firebase/' + FBV + '/', '.min.js').catch(function () { return from('https://cdn.jsdelivr.net/npm/firebase@' + FBV + '/', '.js'); });
   }
+  // No Firebase, cada abertura depois de 30 min relê todos os documentos (e conta no limite diário de leituras).
+  // Blocos maiores = bem menos documentos. Só vale para contas novas ou já marcadas (doc 'meta'); uma conta antiga segue no formato de antes.
+  var FBBIG = false, FBLAY = false;
+  function fbBig() { CH = 250; RLCH = 1000; QCH = 64; QSCH = 1000; QACH = 500; FBBIG = true; }
+  function fbLayout(sn) {
+    if (FBLAY) return; FBLAY = true;
+    var meta = false, chunks = false;
+    sn.docChanges().forEach(function (ch) { var id = ch.doc.id; if (id === 'meta') { var d = ch.doc.data() || {}; if (d.layout === 2) meta = true; } else if (/^(ct|st|rl|qt|qs|qa)_/.test(id)) chunks = true; });
+    if (meta || !chunks) { fbBig(); if (!meta) seq('meta', function () { return col.doc('meta').set({ layout: 2 }).then(function () { known.add('meta'); }); }); }
+  }
   function bootFirebase(fb) {
     BACKEND = 'firebase'; mode = 'fbwait'; render();
     fbLoadSdk().then(function () {
@@ -5122,7 +5153,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         var base = fs.collection('users').doc(uid);
         col = fbWrap(base.collection('data')); imgCol = col.doc('media').collection('i');
         var timer = setTimeout(function () { if (!ready) { slow = true; render(); } }, 10000);
-        col.onSnapshot(function (sn) { clearTimeout(timer); slow = false; applySnap(sn); }, function (e) {
+        col.onSnapshot(function (sn) { clearTimeout(timer); slow = false; fbLayout(sn); applySnap(sn); }, function (e) {
           clearTimeout(timer); loadErr = true; ready = true;
           toast(e && e.code === 'permission-denied' ? 'O Firebase recusou o acesso: confira as regras de segurança do Firestore' : 'Sem acesso ao Firebase (' + ((e && e.code) || 'erro') + ')');
           render();
