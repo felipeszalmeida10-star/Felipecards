@@ -3216,7 +3216,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       (big ? '<input type="text" id="qb-del" placeholder="Digite APAGAR para confirmar" autocomplete="off" autocapitalize="characters">' : '') +
       '<div class="row"><button class="btn" data-act="qdelno" style="flex:1">Cancelar</button><button class="btn danger" data-act="qdelmany" style="flex:1">Apagar ' + n + '</button></div></div>';
     else acts = '<div class="row qbacts"><span class="small"><b>' + n + '</b> ' + plural(n, 'questão', 'questões') + '</span>' +
-      '<span class="row" style="gap:6px;flex:none"><button class="btn sm primary" data-act="qbsolve">Resolver</button><button class="btn sm danger" data-act="qdelmany">Apagar</button></span></div>';
+      '<span class="row" style="gap:6px;flex:none"><button class="btn sm primary" data-act="qbsolve">Resolver</button><button class="btn sm" data-act="qbexp">Exportar</button><button class="btn sm danger" data-act="qdelmany">Apagar</button></span></div>';
     return acts + (h ? '<div class="list">' + h + '</div>' : '');
   }
   function vQBank() {
@@ -3352,6 +3352,12 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         '<label class="f"><span class="lab">Baralho</span><select id="qv-deck"><option value="">Sem baralho</option>' + settings.groups.map(function (g) { return '<optgroup label="' + esc(g.name) + '">' + decksOf(g.id).map(function (dd) { return '<option value="' + esc(dd.id) + '"' + (dd.id === qDeck(q) ? ' selected' : '') + '>' + esc(dd.name) + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>' +
         (q.bad ? '<p class="small" style="color:var(--danger)">⚠ Marcada como mal feita: fica fora das sessões e das estatísticas.</p>' : '') +
         '<div class="row"><button class="btn" data-act="qedit" data-id="' + q.id + '" style="flex:1">Editar</button><button class="btn" data-act="qbadtg" data-id="' + q.id + '" style="flex:1">' + (q.bad ? 'Desmarcar mal feita' : 'Marcar mal feita') + '</button></div>' +
+        (X.ai ? '<div class="panel qai" style="margin:0"><h3 style="margin:0 0 4px">Refazer comentário com a IA</h3>' +
+          '<p class="small muted">1. Copie e cole na IA, dizendo o que não gostou' + (q.hi ? ' (mande o print da imagem junto)' : '') + '. 2. Cole a resposta dela aqui e toque em Trocar. Só o comentário muda; enunciado, gabarito e seu histórico ficam.</p>' +
+          '<button class="btn" data-act="qaicopy" data-id="' + q.id + '">Copiar questão para a IA</button>' +
+          '<textarea id="qv-ai" placeholder="Cole aqui a resposta da IA (com [GERAL], [A], [B]…)" style="min-height:110px"></textarea>' +
+          '<div class="row"><button class="btn primary" data-act="qaiapply" data-id="' + q.id + '" style="flex:1">Trocar comentário</button>' + (X.prev ? '<button class="btn" data-act="qaiundo" data-id="' + q.id + '" style="flex:1">Voltar o antigo</button>' : '') + '</div></div>'
+          : '<button class="btn" data-act="qaitog">Refazer comentário com a IA</button>') +
         '<button class="btn danger" data-act="qdel">' + (confirmKey === 'qdel' ? 'Toque de novo para apagar' : 'Apagar questão') + '</button>');
     }
     return null;
@@ -3448,8 +3454,52 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var fallback = function () { var el = document.getElementById('qcopytxt'); if (el) { el.focus(); el.select(); try { if (document.execCommand('copy')) { done(); return; } } catch (e) {} } toast('Não deu para copiar direto: o texto ficou selecionado, use Copiar do celular'); };
     try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, fallback); else fallback(); } catch (e) { fallback(); }
   }
+  function qAiText(q) {
+    var n = q.a.filter(function (x) { return x; }).length, L = [];
+    L.push('Refaça o comentário desta questão de prova de residência médica. Explique de forma direta, como um bom professor de cursinho: o raciocínio para chegar na resposta, por que a correta está certa e por que cada errada está errada. Seja fiel ao gabarito e à literatura atual; se achar que o gabarito está errado, diga isso no [GERAL]. Sem LaTeX nem $ (escreva ≤ ≥ ² direto).');
+    L.push('Responda SÓ neste formato, sem nada antes ou depois:\n[GERAL]\n(comentário geral)\n' + q.a.map(function (x, i) { return x ? '[' + LET.charAt(i) + ']\n(por que a ' + LET.charAt(i) + ' está ' + (i === q.g ? 'certa' : 'errada') + ')' : ''; }).filter(Boolean).join('\n'));
+    L.push('O que não gostei no comentário atual: (escreva aqui)');
+    L.push('QUESTÃO' + (q.src ? ' (' + q.src + ')' : '') + (q.hi ? ' [tem imagem: vai em anexo]' : '') + '\n' + plain(q.e));
+    L.push(q.a.map(function (x, i) { return x ? LET.charAt(i) + ') ' + plain(x) : ''; }).filter(Boolean).join('\n'));
+    L.push('Gabarito: ' + LET.charAt(q.g));
+    var cur = (q.c ? 'Geral: ' + plain(q.c) + '\n' : '') + q.a.map(function (x, i) { return x && q.ca && q.ca[i] ? LET.charAt(i) + ': ' + plain(q.ca[i]) : ''; }).filter(Boolean).join('\n');
+    L.push('COMENTÁRIO ATUAL\n' + (cur || '(sem comentário)'));
+    return L.join('\n\n');
+  }
+  function qAiParse(txt) {
+    var r = {}, cur = null, buf = [], any = false;
+    String(txt || '').replace(/\r/g, '').split('\n').forEach(function (ln) {
+      var m = ln.trim().replace(/^\*+|\*+$/g, '').match(/^\[(GERAL|[A-E])\]\s*:?\s*(.*)$/i);
+      if (m) { if (cur) r[cur] = buf.join('\n').trim(); cur = m[1].toUpperCase(); buf = m[2] ? [m[2]] : []; any = true; }
+      else if (cur) buf.push(ln);
+    });
+    if (cur) r[cur] = buf.join('\n').trim();
+    return any ? r : null;
+  }
+  function copyPlain(txt, msg) {
+    var fb = function () { var ta = document.createElement('textarea'); ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, txt.length); var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); toast(ok ? msg : 'Não deu para copiar direto'); };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { toast(msg); }, fb); else fb(); } catch (e) { fb(); }
+  }
   function qClick(act, t, id, v) {
     switch (act) {
+      case 'qaitog': if (editing2 && editing2.t === 'qview') { editing2.ai = true; render(); } return true;
+      case 'qaicopy': var qc0 = Q.get(+id); if (qc0) copyPlain(qAiText(qc0), 'Copiado. Cole na IA e diga o que não gostou'); return true;
+      case 'qaiapply': {
+        var qa1 = Q.get(+id), el = document.getElementById('qv-ai'), pr = qAiParse(el && el.value);
+        if (!qa1) return true;
+        if (!pr) { toast('Não achei [GERAL], [A], [B]… na resposta. Cole a resposta inteira da IA'); return true; }
+        editing2.prev = { c: qa1.c || '', ca: (qa1.ca || []).slice() };
+        if (pr.GERAL != null) qa1.c = pr.GERAL;
+        var ca = (qa1.ca || []).slice(); for (var li = 0; li < 5; li++) { var Lt = LET.charAt(li); if (pr[Lt] != null && qa1.a[li]) ca[li] = pr[Lt]; }
+        while (ca.length < qa1.a.length) ca.push('');
+        qa1.ca = ca.some(function (x) { return x; }) ? ca : null; if (!qa1.ca) delete qa1.ca;
+        pQ([qa1.id]); toast('Comentário trocado'); render(); return true;
+      }
+      case 'qaiundo': {
+        var qu = Q.get(+id); if (!qu || !editing2 || !editing2.prev) return true;
+        qu.c = editing2.prev.c; if (editing2.prev.ca.length) qu.ca = editing2.prev.ca; else delete qu.ca;
+        editing2.prev = null; pQ([qu.id]); toast('Voltou o comentário antigo'); render(); return true;
+      }
       case 'qstart': qStart(v); return true;
       case 'qmsrc': QMK.src = v; render(); return true;
       case 'qmn': QMK.n = +v; render(); return true;
@@ -3549,6 +3599,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         if (editing2 && editing2.id != null) qDeleteOne(editing2.id); else { editing2 = null; confirmKey = ''; render(); } return true;
       case 'qbmode': QB.mode = v; confirmKey = ''; render(); return true;
       case 'qbclear': QB.area = []; QB.tm = []; QB.prova = []; confirmKey = ''; QV.shown = 60; render(); return true;
+      case 'qbexp': qExportZip(qFiltered().map(function (x) { return x.id; }), QV.q ? 'busca-' + QV.q : 'banco'); return true;
       case 'qbsolve': var bs = qFiltered().filter(function (x) { return !x.bad; }).sort(function (a, b) { return qProva(a).localeCompare(qProva(b)) || qNum(a) - qNum(b) || a.id - b.id; }).map(function (x) { return x.id; }); qStartIds(bs, 'banco'); return true;
       case 'qbptog': var bk = id, bi = QB.prova.indexOf(bk); if (bi >= 0) QB.prova.splice(bi, 1); else QB.prova.push(bk); confirmKey = ''; QV.shown = 60; { var yb = window.scrollY; render(); window.scrollTo(0, yb); } return true;
       case 'qdelno': confirmKey = ''; document.getElementById('qblist').innerHTML = qBankList(); return true;
