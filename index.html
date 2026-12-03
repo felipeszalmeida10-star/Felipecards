@@ -648,7 +648,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     ret: 0.9, newPerDay: 20, maxInt: 365, fuzz: true, autoOpt: true,
     init: [3, 1440, 10080, 43200, 86400], w: null, lastOptCount: 0, lastOpt: null,
     groups: [{ id: 'g0', name: 'Geral' }], decks: [{ id: 'd0', gid: 'g0', name: 'Geral' }],
-    day: '', newDone: 0, revDone: 0, bonus: 0, roundSize: 10, lastBackup: 0, exams: [], studySel: null, order: 'prog', theme: '', numList: true, noNew: '', leechOk: {}, qBoost: [], qNo: {}, qMap: {}, qShuf: true, qTimer: true, qMock: null, qMocks: []
+    day: '', newDone: 0, newBy: {}, revDone: 0, bonus: 0, roundSize: 10, lastBackup: 0, exams: [], studySel: null, order: 'prog', theme: '', numList: true, noNew: '', leechOk: {}, qBoost: [], qNo: {}, qMap: {}, qShuf: true, qTimer: true, qMock: null, qMocks: []
   };
   var settings = clone(DEF);
   var cards = new Map(), stt = new Map();
@@ -771,11 +771,11 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     return m;
   }
   // Balanceamento de carga: ±10% (<30 d), ±7% (<180 d) ou ±5%; escolhe o dia com menos cartões vencendo.
-  function fuzzDays(I, now) {
+  function fuzzDays(I, now, mx) {
     var p = I < 30 ? 0.10 : I < 180 ? 0.07 : 0.05, base = Math.round(I);
     var lo = Math.ceil(I * (1 - p)), hi = Math.floor(I * (1 + p));
     if (lo > base) lo = base; if (hi < base) hi = base;
-    lo = Math.max(lo, 1); hi = Math.min(hi, settings.maxInt);
+    lo = Math.max(lo, 1); hi = Math.min(hi, mx || settings.maxInt);
     if (hi < lo) return base;
     if (hi === lo) return lo;
     var load = dueLoad(), bestL = Infinity, pool = [];
@@ -811,7 +811,12 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     r = { exam: first, last: last, boost: boost, prio: first ? first.ts : Infinity };
     EXC.m.set(deckId, r); return r;
   }
-  function retFor(info) { return info && info.boost ? Math.max(settings.ret, 0.95) : settings.ret; }
+  // Cada grupo pode ter retenção e intervalo máximo próprios (ex.: um idioma com 85% e até 5 anos); sem isso vale o de Ajustes.
+  function fmtDaysShort(d) { return d < 365 ? Math.round(d / 30.44) + ' ' + plural(Math.round(d / 30.44), 'mês', 'meses') : (function (y) { return String(y).replace('.', ',') + ' ' + plural(y, 'ano', 'anos'); })(Math.round(d / 365 * 10) / 10); }
+  function grpOfDeck(did) { var d = did != null ? deck(did) : null; return d ? group(d.gid) : null; }
+  function retBase(did) { var g = grpOfDeck(did); return g && g.ret ? g.ret : settings.ret; }
+  function maxIntFor(did) { var g = grpOfDeck(did); return g && g.mx ? g.mx : settings.maxInt; }
+  function retFor(info, did) { var r = retBase(did); return info && info.boost ? Math.max(r, 0.95) : r; }
   function spreadDay(now, last, load) {
     var first = dayStart(now) + 864e5, w = clamp(Math.round((last - now) / 864e5 / 3), 3, 21);
     var lo = Math.max(first, last - (w - 1) * 864e5), best = Infinity, pool = [];
@@ -832,12 +837,12 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   // firstLv > 0: 1ª revisão, usa exatamente o intervalo configurado para a nota (respeitando as provas).
   function dueFor(ns, now, firstLv, fuzz, pv, deckId) {
     var info = deckId != null ? examInfo(deckId, now) : null;
-    var I = firstLv ? settings.init[firstLv - 1] / 1440 : solve(ns, retFor(info), W);
+    var I = firstLv ? settings.init[firstLv - 1] / 1440 : solve(ns, retFor(info, deckId), W), mxI = maxIntFor(deckId);
     if (!isFinite(I) || I < 0) I = 1;
-    I = Math.min(I, settings.maxInt);
+    I = Math.min(I, mxI);
     if (I < 1) return now + Math.max(I * 864e5, 6e4);
     var days = Math.max(1, Math.round(I));
-    if (fuzz && !firstLv && settings.fuzz && days >= 4) days = fuzzDays(I, now);
+    if (fuzz && !firstLv && settings.fuzz && days >= 4) days = fuzzDays(I, now, mxI);
     return examCap(dayStart(now + days * 864e5), now, pv, info);
   }
   function preview(st, lv, now, deckId) {
@@ -1509,8 +1514,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (ready && settings.exams.length) examFix(false);
     var k = dayKey(Date.now());
     if (settings.day !== k) {
-      settings.day = k; settings.newDone = 0; settings.revDone = 0; settings.bonus = 0;
-      if (ready) pSettings(['day', 'newDone', 'revDone', 'bonus']);
+      settings.day = k; settings.newDone = 0; settings.newBy = {}; settings.revDone = 0; settings.bonus = 0;
+      if (ready) pSettings(['day', 'newDone', 'newBy', 'revDone', 'bonus']);
     }
     if (ready && RL.length) {
       var tl = todayFromLog(), ch = [];
@@ -1547,10 +1552,21 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     });
     EXQ = { key: key, r: { total: total, plans: plans } }; return EXQ.r;
   }
-  function newBudget() {
+  // Novos de hoje em grupos separados (cada grupo separado tem o seu limite; o estudo geral desconta só os dele).
+  function newByG(gid) { var m = settings.newBy || {}; return m[gid] || 0; }
+  function newSepSum() { var m = settings.newBy || {}, t = 0; settings.groups.forEach(function (g) { if (g.sep) t += m[g.id] || 0; }); return t; }
+  function newBudget(gid) {
     if (settings.noNew && settings.noNew === settings.day) return 0;   // "Sem novos hoje": vale só para o dia
+    var g = gid != null ? group(gid) : null;
+    if (g && g.sep) return Math.max(0, (g.npd != null ? g.npd : settings.newPerDay) + settings.bonus - newByG(g.id));
     var base = settings.newPerDay + settings.bonus, ex = settings.exams.length ? examNewPlan().total : 0;
-    return Math.max(0, Math.max(base, ex) - settings.newDone);
+    return Math.max(0, Math.max(base, ex) - Math.max(0, settings.newDone - newSepSum()));
+  }
+  // Se a sessão é só de um grupo separado, usa o limite dele.
+  function scopeSepGroup(scope) {
+    if (!scope || !scope.size) return null; var gid = null, ok = true;
+    scope.forEach(function (id) { var g = grpOfDeck(id); if (!g || !g.sep || (gid && gid !== g.id)) ok = false; else gid = g.id; });
+    return ok ? gid : null;
   }
   function rkOf(id) { var v = ST.rk.get(id); if (v === undefined) { v = Math.random(); ST.rk.set(id, v); } return v; }
   // Prioridade: cartões da prova mais próxima primeiro; depois os da seguinte; por último os que não caem em prova.
@@ -1574,7 +1590,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       news.sort(function (a, b) { return byPrio(a, b, pm) || ord(a) - ord(b) || a.id - b.id; });
     }
     ahead.sort(function (a, b) { return a.st.due - b.st.due; });
-    var left = newBudget();
+    var left = newBudget(scopeSepGroup(ST.scope));
     return { due: due, news: news.slice(0, left), newTotal: news.length, ahead: ahead, future: future, left: left };
   }
   // Rodada de estudo: no máximo settings.roundSize cards por vez (0 = toda a fila).
@@ -1714,7 +1730,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var now = Date.now(), wasNew = !c.st, prev = c.st ? Object.assign({}, c.st) : null;
     var elapsed = c.st ? Math.max(0, (now - c.st.last) / 864e5) : 0, ns, due;
     if (wasNew) {
-      var b = initState(lv, W, settings.ret, settings.init);
+      var b = initState(lv, W, retBase(dk(c)), settings.init);
       ns = { s: b.s, f: b.f, d: b.d, last: now, n: 1, l: lv === 1 ? 1 : 0 };
       due = dueFor(null, now, lv, false, false, dk(c));
     } else {
@@ -1723,14 +1739,15 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     ns.due = due; ns.lg = lv; c.st = ns;
     if (ST.rd) { ST.rd.done++; ST.rd.g[lv - 1]++; }
     var counted = ST.kind !== 'Adiantado';
-    if (counted) { if (wasNew) settings.newDone++; else settings.revDone++; }
+    var sepG = wasNew ? grpOfDeck(dk(c)) : null; sepG = sepG && sepG.sep ? sepG.id : null;
+    if (counted) { if (wasNew) { settings.newDone++; if (sepG) { if (!settings.newBy || typeof settings.newBy !== 'object') settings.newBy = {}; settings.newBy[sepG] = (settings.newBy[sepG] || 0) + 1; } } else settings.revDone++; }
     // 5º campo: segundos gastos no cartão (até 90 s, para não contar o app esquecido aberto).
     var dur = ST.t0c ? Math.min(90, Math.max(1, Math.round((now - ST.t0c) / 1000))) : 0;
     var n = rlNext++, entry = [c.id, now, lv, Math.round(elapsed * 10000) / 10000, dur];
     RL[n] = entry; rlCount++;
-    ST.undo.push({ id: c.id, prev: prev, wasNew: wasNew, counted: counted, seq: n, lv: lv, kind: ST.kind });
+    ST.undo.push({ id: c.id, prev: prev, wasNew: wasNew, sepG: sepG, counted: counted, seq: n, lv: lv, kind: ST.kind });
     if (ST.undo.length > 30) ST.undo.shift();
-    pState(c); pSettings(['newDone', 'revDone', 'day']); pRevlog(n, entry);
+    pState(c); pSettings(sepG && counted ? ['newDone', 'newBy', 'revDone', 'day'] : ['newDone', 'revDone', 'day']); pRevlog(n, entry);
     flyOut(document.querySelector('#app article.card'), -1); if (window.scrollY > 0) window.scrollTo(0, 0);
     ST.cur = null; ST.anim = 'cin-r'; render();
   }
@@ -1739,9 +1756,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var c = cards.get(u.id); if (!c) return;
     c.st = u.prev;
     if (ST.rd && ST.rd.done > 0) { ST.rd.done--; if (u.lv >= 1 && u.lv <= 5) ST.rd.g[u.lv - 1] = Math.max(0, ST.rd.g[u.lv - 1] - 1); }
-    if (u.counted) { if (u.wasNew) settings.newDone = Math.max(0, settings.newDone - 1); else settings.revDone = Math.max(0, settings.revDone - 1); }
+    if (u.counted) { if (u.wasNew) { settings.newDone = Math.max(0, settings.newDone - 1); if (u.sepG && settings.newBy) settings.newBy[u.sepG] = Math.max(0, (settings.newBy[u.sepG] || 0) - 1); } else settings.revDone = Math.max(0, settings.revDone - 1); }
     if (u.seq in RL) { RL.length = u.seq; rlNext = u.seq; rlCount = Math.max(0, rlCount - 1); RLGEN++; }
-    pState(c); pSettings(['newDone', 'revDone']); pRevlog(u.seq, null);
+    pState(c); pSettings(u.sepG ? ['newDone', 'newBy', 'revDone'] : ['newDone', 'revDone']); pRevlog(u.seq, null);
     ST.cur = c; ST.kind = u.kind || (u.wasNew ? 'Novo' : 'Revisão'); ST.shown = false; ST.t0c = Date.now(); ST.anim = 'cin-l'; render();
   }
 
@@ -3693,8 +3710,12 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   }
   /* ===== Seu estudo, grupos e busca (organização no estilo do Brainscape) ===== */
   function inStudy(id) { return settings.studySel.indexOf(id) >= 0; }
-  function studySet() { return new Set(settings.studySel); }
-  function allInStudy() { return settings.decks.every(function (d) { return inStudy(d.id); }); }
+  // Grupo "separado" (ex.: um idioma): seus baralhos marcados ficam fora do Estudar geral e são estudados pela página do grupo.
+  function sepDeck(id) { var g = grpOfDeck(id); return !!(g && g.sep); }
+  function hasSep() { return settings.groups.some(function (g) { return g.sep; }); }
+  function inMix(id) { return inStudy(id) && !sepDeck(id); }
+  function studySet() { return new Set(settings.studySel.filter(function (id) { return !sepDeck(id); })); }
+  function allInStudy() { return !hasSep() && settings.decks.every(function (d) { return inStudy(d.id); }); }
   function setStudy(ids, on) {
     var s0 = new Set(settings.studySel); ids.forEach(function (id) { if (on) s0.add(id); else s0.delete(id); });
     settings.studySel = settings.decks.map(function (d) { return d.id; }).filter(function (id) { return s0.has(id); });
@@ -3710,12 +3731,12 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (!ready) return loadingHtml();
     normDay();
     var g = group(GP.id); if (!g) { view = 'home'; return vHome(); }
-    var ds = decksOf(g.id), st = deckStats(), ms = masteryStats(), left = newBudget(), agg = [0, 0, 0, 0, 0, 0], sn = 0, sd = 0, nsel = 0;
+    var ds = decksOf(g.id), st = deckStats(), ms = masteryStats(), left = newBudget(g.sep ? g.id : null), agg = [0, 0, 0, 0, 0, 0], sn = 0, sd = 0, nsel = 0;
     ds.forEach(function (d) { addCounts(agg, ms.get(d.id)); if (inStudy(d.id)) { nsel++; var x = st.get(d.id); sn += x.n; sd += x.d; } });
     var selIds = new Set(groupStudyIds(g.id)), od = overdueN(selIds), N = sd + Math.min(sn, left);
     var mp = 0, mt = 0; for (var i = 0; i < 6; i++) { mt += agg[i]; if (i) mp += agg[i] * i; }
     var out = '<div class="sbar"><button class="btn ghost" data-act="nav" data-v="home">← Início</button><span></span><button class="btn ghost" data-act="editg" data-id="' + esc(g.id) + '" aria-label="Editar grupo">⋯</button></div>' +
-      '<div><p class="small muted">Grupo · ' + ds.length + ' ' + plural(ds.length, 'baralho', 'baralhos') + '</p><h1>' + esc(g.name) + '</h1></div>';
+      '<div><p class="small muted">Grupo · ' + ds.length + ' ' + plural(ds.length, 'baralho', 'baralhos') + (g.ret || g.mx ? ' · retenção ' + Math.round((g.ret || settings.ret) * 100) + '%, máximo ' + fmtDaysShort(g.mx || settings.maxInt) : '') + (g.sep ? ' · separado do estudo geral, ' + (g.npd != null ? g.npd : settings.newPerDay) + ' novos/dia' : '') + '</p><h1>' + esc(g.name) + '</h1></div>';
     out += '<div class="panel"><div class="stats"><div><b>' + pct1(mt ? mp / (5 * mt) * 100 : 0) + '%</b><span class="small muted">maestria</span></div>' +
       '<div><b>' + (N ? fmtMin(N * avgSecs() / 60) : '—') + '</b><span class="small muted">tempo estimado</span></div>' +
       '<div><b' + (od ? ' style="color:var(--g2)"' : '') + '>' + sd + '</b><span class="small muted">pendentes</span></div></div>' +
@@ -3780,7 +3801,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (!ready) return loadingHtml();
     normDay();
     var st = deckStats(), ms = masteryStats(), left = newBudget(), tn = 0, td = 0, tt = 0, sScope = studyScope();
-    st.forEach(function (s, id) { tt += s.t; if (inStudy(id)) { tn += s.n; td += s.d; } });
+    st.forEach(function (s, id) { tt += s.t; if (inMix(id)) { tn += s.n; td += s.d; } });
     var newN = Math.min(tn, left), odSel = overdueN(studySet());
     var out = '<div class="row between"><h1>Hoje</h1>' + statusChip() + '</div>';
     out += quotaHtml();
@@ -3829,8 +3850,12 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<div class="count"><span class="lab">Revisões</span><b>' + td + '</b>' + (odSel ? '<span class="small" style="color:var(--g2)">' + odSel + ' ' + plural(odSel, 'atrasada', 'atrasadas') + '</span>' : '') + '</div></div>' +
       (settings.noNew === settings.day ? '<div class="row between nonew"><span class="small" style="color:var(--g2)">Novos pausados hoje · amanhã volta ao normal</span><button class="btn sm" data-act="nonew">Reativar</button></div>'
         : tn ? '<div class="row" style="justify-content:flex-end"><button class="btn ghost sm" data-act="nonew">Sem novos hoje</button></div>' : '') +
-      '<button class="btn primary show" data-act="studyall"' + (settings.studySel.length ? '' : ' disabled') + '>' + (!settings.studySel.length ? 'Nenhum baralho no estudo' : any ? 'Estudar' : 'Tudo em dia') + '</button>' +
-      '<p class="small muted">Seu estudo: ' + (allInStudy() ? 'todos os ' + settings.decks.length + ' baralhos' : settings.studySel.length + ' de ' + settings.decks.length + ' baralhos (abra um grupo para marcar)') + '. Já feitos hoje: ' + settings.newDone + ' novos e ' + settings.revDone + ' revisões.</p></div>';
+      '<button class="btn primary show" data-act="studyall"' + (studySet().size ? '' : ' disabled') + '>' + (!studySet().size ? 'Nenhum baralho no estudo' : any ? 'Estudar' : 'Tudo em dia') + '</button>' +
+      (function () {
+        var mixD = settings.decks.filter(function (d) { return !sepDeck(d.id); }), sepG = settings.groups.filter(function (g) { return g.sep; });
+        return '<p class="small muted">Seu estudo: ' + (allInStudy() ? 'todos os ' + settings.decks.length + ' baralhos' : studySet().size + ' de ' + mixD.length + ' baralhos (abra um grupo para marcar)') +
+          (sepG.length ? ' · ' + sepG.map(function (g) { return g.name; }).join(', ') + ' ' + (sepG.length > 1 ? 'ficam' : 'fica') + ' separado' + (sepG.length > 1 ? 's' : '') + ', na página do grupo' : '') + '. Já feitos hoje: ' + settings.newDone + ' novos e ' + settings.revDone + ' revisões.</p></div>';
+      })();
     if (backupDue() && !UI.bkHide) {
       out += '<div class="panel bkline"><span class="small"><b>Backup semanal</b> · ' + (settings.lastBackup ? 'último em ' + new Date(settings.lastBackup).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : 'nenhum ainda') + '</span>' +
         '<span class="row" style="gap:6px;flex:none"><button class="btn sm primary" data-act="expjson">Salvar</button><button class="btn sm ghost" data-act="bkhide">Depois</button></span></div>';
@@ -3855,10 +3880,11 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     out += '<div style="display:flex;flex-direction:column;gap:10px">';
     settings.groups.forEach(function (g) {
       var ds = decksOf(g.id), gn = 0, gd = 0, gm = [0, 0, 0, 0, 0, 0], ns = 0;
+      var gLeft = g.sep ? newBudget(g.id) : left;
       ds.forEach(function (d) { var x = st.get(d.id); addCounts(gm, ms.get(d.id)); if (inStudy(d.id)) { ns++; gn += x.n; gd += x.d; } });
-      var sub = !ds.length ? 'Nenhum baralho' : !ns ? 'Fora do estudo' : ns + ' / ' + ds.length + ' ' + plural(ds.length, 'baralho', 'baralhos') + ' no estudo';
+      var sub = !ds.length ? 'Nenhum baralho' : !ns ? 'Fora do estudo' : g.sep ? 'Separado do estudo geral · estude por aqui' : ns + ' / ' + ds.length + ' ' + plural(ds.length, 'baralho', 'baralhos') + ' no estudo';
       out += '<section class="grp"><div class="grow-w">' + (ds.length ? '<input type="checkbox" class="gsel" data-id="' + esc(g.id) + '"' + (ns ? ' checked' : '') + ' data-ind="' + (ns && ns < ds.length ? 1 : 0) + '" aria-label="Incluir ' + esc(g.name) + ' no estudo">' : '') + '<button class="grow grow-b" data-act="opengroup" data-id="' + esc(g.id) + '"><span class="tx" style="flex:1;min-width:0;text-align:left"><span class="t" style="font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(g.name) + '</span><span class="small muted">' + sub + '</span></span>' +
-        (ns ? chips(Math.min(gn, left), gd) : '') + '<span class="muted" aria-hidden="true" style="padding:0 4px">›</span></button></div>' + masteryRow(gm) + '</section>';
+        (ns ? chips(Math.min(gn, gLeft), gd) : '') + '<span class="muted" aria-hidden="true" style="padding:0 4px">›</span></button></div>' + masteryRow(gm) + '</section>';
     });
     out += '</div>';
     if (settings.groups.length) out += '<div class="row" style="justify-content:flex-end"><button class="btn ghost sm" data-act="resetany">Resetar maestria…</button></div>';
@@ -4484,6 +4510,17 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       return '<div class="modal" id="mbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="' + title + '">' +
         '<div class="row between"><h2>' + title + '</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
         '<label class="f"><span class="lab">Nome</span><input type="text" id="g-name" value="' + esc(m.name) + '" placeholder="' + (isG ? 'Ex.: Clínica Médica' : 'Ex.: Sepse') + '"></label>' +
+        (isG ? (function () {
+          var g0 = !isN ? group(m.id) : null, rv = g0 && g0.ret ? Math.round(g0.ret * 100) : '', mv = g0 && g0.mx ? g0.mx : '';
+          var mxs = [[180, '6 meses'], [365, '1 ano'], [730, '2 anos'], [1095, '3 anos'], [1825, '5 anos'], [3650, '10 anos']];
+          return '<label class="f"><span class="lab">Retenção desejada</span><select id="g-ret"><option value="">Padrão do app (' + Math.round(settings.ret * 100) + '%)</option>' +
+            [80, 85, 88, 90, 92, 95].map(function (x) { return '<option value="' + x + '"' + (rv === x ? ' selected' : '') + '>' + x + '%</option>'; }).join('') + '</select></label>' +
+            '<label class="f"><span class="lab">Intervalo máximo</span><select id="g-mx"><option value="">Padrão do app (' + settings.maxInt + ' dias)</option>' +
+            mxs.map(function (x) { return '<option value="' + x[0] + '"' + (mv === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
+            '<label class="ck"><input type="checkbox" id="g-sep"' + (g0 && g0.sep ? ' checked' : '') + '><span>Separar do estudo geral (estudar só pela página do grupo)</span></label>' +
+            '<label class="f"><span class="lab">Novos por dia neste grupo (se separado)</span><input type="number" id="g-npd" min="0" max="500" inputmode="numeric" value="' + (g0 && g0.npd != null ? g0.npd : settings.newPerDay) + '"></label>' +
+            '<p class="small muted">Só para este grupo. Medicina até a prova: o padrão (90%, 1 ano). Idioma ou algo para a vida toda: 85% e 3 a 5 anos deixam a revisão bem mais leve. Vale a partir da próxima revisão de cada cartão.</p>';
+        })() : '') +
         (!isG ? '<label class="f"><span class="lab">Grupo</span><select id="g-gid">' + settings.groups.map(function (g) { return '<option value="' + g.id + '"' + (m.gid === g.id ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select></label>' : '') +
         (!isN && canDel ? (function () {
           var ids0 = isG ? decksOf(m.id).map(function (d) { return d.id; }) : [m.id], nC = 0; cards.forEach(function (c) { if (ids0.indexOf(c.k) >= 0) nC++; });
@@ -4778,8 +4815,15 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (!name) { toast('Digite um nome'); return; }
     if (m.t === 'grp') {
       var newG = null;
+      var gr = +((document.getElementById('g-ret') || {}).value || 0), gm = +((document.getElementById('g-mx') || {}).value || 0);
       if (m.id == null) { newG = { id: nextId('g', settings.groups), name: name }; settings.groups.push(newG); }
       else group(m.id).name = name;
+      var gT = newG || group(m.id);
+      if (gr >= 70 && gr <= 97) gT.ret = gr / 100; else delete gT.ret;
+      if (gm >= 30) gT.mx = gm; else delete gT.mx;
+      var gsE = document.getElementById('g-sep'), gnE = document.getElementById('g-npd');
+      if (gsE && gsE.checked) { gT.sep = true; var npd = Math.round(+(gnE && gnE.value)); gT.npd = isFinite(npd) && npd >= 0 ? Math.min(npd, 500) : settings.newPerDay; }
+      else { delete gT.sep; delete gT.npd; }
       touchSettings(['groups', 'decks']);
       if (newG) { editing2 = null; toast('Grupo criado'); openGroup(newG.id); return; }
     } else {
@@ -4834,7 +4878,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (act.charAt(0) === 'q' && qClick(act, t, id, v)) return;
     switch (act) {
       case 'nav': var wasStudy = view === 'study'; ST.cur = null; go(v); if (wasStudy && v === 'home') setTimeout(maybeAutoOpt, 500); break;
-      case 'studyall': if (settings.studySel.length) startStudy(studyScope(), settings.order === 'rand'); break;
+      case 'studyall': if (studySet().size) startStudy(studyScope(), settings.order === 'rand'); break;
       case 'studyd': startStudy(new Set([id]), settings.order === 'rand'); break;
       case 'mix': if (UI.sel.size) startStudy(new Set(UI.sel), true); break;
       case 'exit': ST.cur = null; go('home'); setTimeout(maybeAutoOpt, 500); break;
