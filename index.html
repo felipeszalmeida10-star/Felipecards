@@ -140,6 +140,13 @@ html[data-accent]:root:root[data-theme="dark"]:not([data-app-theme="light"]), ht
 .czr { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .czx { flex: none; border: 0; background: none; color: var(--muted); font-size: 15px; width: 30px; height: 28px; border-radius: 8px; cursor: pointer; }
 .czx:hover { background: var(--surface); }
+
+/* tablet e computador: Progresso em duas colunas, gráficos sem ficarem gigantes */
+.pgrid { display: flex; flex-direction: column; gap: 16px; }
+@media (min-width: 760px) {
+  .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .kpis { grid-template-columns: repeat(4, 1fr); }
+}
 </style></head><body>
 <title>Felipecards</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -391,7 +398,7 @@ nav#toptabs button[aria-current=page], nav#tabs button[aria-current=page] { colo
 .seg { display: flex; gap: 6px; }
 .seg button { flex: 1; min-height: 34px; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; font-size: 13px; color: var(--muted); }
 .seg button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
-.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart { width: 100%; height: auto; max-height: 260px; display: block; overflow: visible; }
 .chart .ax { stroke: var(--line); stroke-width: 1; }
 .chart .avg { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .chart text { fill: var(--muted); font-size: 10px; font-family: var(--font); }
@@ -4529,6 +4536,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<div class="kpi"><span class="lab">Hoje</span><b>' + tdy.n + '</b><span class="small muted">' + plural(tdy.n, 'revisão', 'revisões') + ' · ' + (tMin >= 1 ? Math.round(tMin) + ' min' : tdy.n ? '<1 min' : '0 min') + '</span></div>' +
       '<div class="kpi"><span class="lab">Retenção 30 d</span><b' + (gn >= 30 && gRet < gGoal - 3 ? ' style="color:var(--g2)"' : '') + '>' + (gn >= 30 ? pct1(gRet) + '%' : '—') + '</b><span class="small muted">' + (gn >= 30 ? 'meta ' + Math.round(gGoal) + '%' : 'poucos dados ainda') + '</span></div>' +
       '</div>';
+    out += '<div class="pgrid">';
     // 2. Atividade: um gráfico, revisões ou tempo
     var pc = UI.prc || '7', pm = UI.pmode === 't' ? 't' : 'n', srs = series(pc, null, pm === 't'), per2 = pc === '365' ? 'mês' : 'dia';
     var vals = pm === 't' ? srs.map(function (o) { return Math.round(o.s / 6) / 10; }) : srs.map(function (o) { return o.n; });
@@ -4564,7 +4572,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       else gMsg = 'Distribuição saudável: o agendamento está bem calibrado para você.';
       out += '<p class="small">' + gMsg + '</p><p class="small muted">Suas notas nas revisões dos últimos 30 dias (' + gn + '). Esperado: cerca de 10% de 1, pouco 2, muito 3 e 4, algum 5.</p>';
     } else out += '<p class="small muted">Com 30 revisões nos últimos 30 dias, aparece aqui como você distribui as notas (agora: ' + gn + ').</p>';
-    out += '</div>';
+    out += '</div></div>';
     return out;
   }
   // Calendário: últimas 20 semanas, mais escuro nos dias com mais estudo (cartões + questões).
