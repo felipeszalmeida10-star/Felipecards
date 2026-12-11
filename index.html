@@ -4295,8 +4295,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   }
   // Áudio (fala do aparelho) e digitar a resposta: ligados por grupo (ex.: Inglês).
   function grpOfCard(c) { return grpOfDeck(dk(c)); }
-  function ttsLang(c) { var g = grpOfCard(c); return g && g.tts && !special(c) ? g.tts : ''; }
-  function ttsBtn(c, side) { return ttsLang(c) && window.speechSynthesis ? ' <button class="tts" data-act="tts" data-v="' + side + '" data-id="' + c.id + '" aria-label="Ouvir">🔊</button>' : ''; }
+  function ttsLang(c, side) { var g = grpOfCard(c); if (!g || special(c)) return ''; return side === 'b' ? (g.ttsb || '') : (g.tts || ''); }   // frente e verso têm idioma próprio (ex.: inglês na frente, nada ou português no verso)
+  function ttsBtn(c, side) { return ttsLang(c, side) && window.speechSynthesis ? ' <button class="tts" data-act="tts" data-v="' + side + '" data-id="' + c.id + '" aria-label="Ouvir">🔊</button>' : ''; }
   function speak(text, lang) {
     try {
       var S = window.speechSynthesis; if (!S || !text) return; S.cancel();
@@ -4306,7 +4306,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       if (v) u.voice = v; S.speak(u);
     } catch (e) {}
   }
-  function speakCard(c, side) { var lang = ttsLang(c); if (lang) speak(plain(side === 'b' ? c.b : c.f).replace(/\s+/g, ' ').trim(), lang); }
+  function speakCard(c, side) { var lang = ttsLang(c, side); if (lang) speak(plain(side === 'b' ? c.b : c.f).replace(/\s+/g, ' ').trim(), lang); }
   function typOn(c) { var g = grpOfCard(c); return !!(g && g.typ) && !special(c); }
   function typNorm(t) { return norm(plain(t)).replace(/[^a-z0-9]+/g, ' ').trim(); }
   function grabTyp() { var el = document.getElementById('typ'); if (el) ST.typed = el.value; }
@@ -5004,7 +5004,10 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
             })() +
             (function () {
               var tl = g0 && g0.tts ? g0.tts : '', langs = [['', 'Desligado'], ['en-US', 'Inglês (EUA)'], ['en-GB', 'Inglês (Reino Unido)'], ['es-ES', 'Espanhol'], ['fr-FR', 'Francês'], ['de-DE', 'Alemão'], ['it-IT', 'Italiano'], ['pt-BR', 'Português']];
-              return '<label class="f"><span class="lab">Áudio dos cartões (voz do aparelho)</span><select id="g-tts">' + langs.map(function (l) { return '<option value="' + l[0] + '"' + (tl === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label>' +
+              var tb = g0 && g0.ttsb ? g0.ttsb : '', opt = function (cur) { return langs.map(function (l) { return '<option value="' + l[0] + '"' + (cur === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join(''); };
+              return '<div class="row" style="gap:10px"><label class="f" style="flex:1"><span class="lab">Áudio da frente</span><select id="g-tts">' + opt(tl) + '</select></label>' +
+                '<label class="f" style="flex:1"><span class="lab">Áudio do verso</span><select id="g-ttsb">' + opt(tb) + '</select></label></div>' +
+                '<p class="small muted" style="margin-top:-6px">Voz do aparelho. Ex.: inglês na frente e desligado (ou português) no verso com a tradução.</p>' +
                 '<label class="ck"><input type="checkbox" id="g-tta"' + (g0 && g0.tta ? ' checked' : '') + '><span>Ler sozinho a frente e o verso</span></label>' +
                 '<label class="ck"><input type="checkbox" id="g-typ"' + (g0 && g0.typ ? ' checked' : '') + '><span>Digitar a resposta antes de ver (treino de escrita)</span></label>';
             })() +
@@ -5325,7 +5328,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       var key = ST.cur.id + ':' + (ST.shown ? 1 : 0);
       if (ST.spoke !== key) {
         ST.spoke = key; var g = grpOfCard(ST.cur);
-        if (g && g.tts && g.tta && !special(ST.cur)) speakCard(ST.cur, ST.shown ? 'b' : 'f');
+        if (g && g.tta && !special(ST.cur)) speakCard(ST.cur, ST.shown ? 'b' : 'f');
         if (!ST.shown) { var ti = document.getElementById('typ'); if (ti) try { ti.focus({ preventScroll: true }); } catch (e) {} }
       }
     }
@@ -5437,7 +5440,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       if (editing2 && editing2.gimg !== undefined) { if (editing2.gimg) gT.img = editing2.gimg; else delete gT.img; }
       var gtE = document.getElementById('g-tts'), gaE = document.getElementById('g-tta'), gyE = document.getElementById('g-typ');
       if (gtE && gtE.value) gT.tts = gtE.value; else delete gT.tts;
-      if (gaE && gaE.checked && gT.tts) gT.tta = true; else delete gT.tta;
+      var gbE = document.getElementById('g-ttsb'); if (gbE && gbE.value) gT.ttsb = gbE.value; else delete gT.ttsb;
+      if (gaE && gaE.checked && (gT.tts || gT.ttsb)) gT.tta = true; else delete gT.tta;
       if (gyE && gyE.checked) gT.typ = true; else delete gT.typ;
       touchSettings(['groups', 'decks']);
       if (newG) { editing2 = null; toast('Grupo criado'); openGroup(newG.id); return; }
@@ -5724,7 +5728,19 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     else if (id === 'mxi') { settings.maxInt = clamp(Math.round(+t.value || 365), 30, 36500); pSettings(['maxInt']); render(); }
     else if (id === 'fuzz') { settings.fuzz = t.checked; pSettings(['fuzz']); }
     else if (id === 'autoopt') { settings.autoOpt = t.checked; pSettings(['autoOpt']); }
-    else if (t.classList && t.classList.contains('gsel')) { var gid0 = t.getAttribute('data-id'), gg = group(gid0); setStudy(decksOf(gid0).map(function (d) { return d.id; }), t.checked); render(); toast((gg ? gg.name : 'Grupo') + (t.checked ? ' no seu estudo' : ' fora do seu estudo')); }
+    else if (t.classList && t.classList.contains('gsel')) {
+      // Como no Brainscape: desmarcar o grupo lembra quais baralhos estavam marcados; marcar de novo volta só esses.
+      var gid0 = t.getAttribute('data-id'), gg = group(gid0), all0 = decksOf(gid0).map(function (d) { return d.id; }), nOn = 0;
+      if (!t.checked) {
+        var was = all0.filter(function (id) { return inStudy(id); });
+        if (gg) { if (was.length && was.length < all0.length) gg.selMem = was; else delete gg.selMem; pSettings(['groups']); }
+        setStudy(all0, false);
+      } else {
+        var mem = gg && gg.selMem ? gg.selMem.filter(function (id) { return all0.indexOf(id) >= 0; }) : [];
+        var on0 = mem.length ? mem : all0; nOn = on0.length; setStudy(on0, true);
+      }
+      render(); toast((gg ? gg.name : 'Grupo') + (t.checked ? ' no seu estudo' + (nOn && nOn < all0.length ? ' (' + nOn + ' de ' + all0.length + ' baralhos, como antes)' : '') : ' fora do seu estudo'));
+    }
     else if (editing2 && editing2.t === 'reset' && (id === 'rs-all' || (t.classList && (t.classList.contains('rsg') || t.classList.contains('rsd'))))) {
       var ids1 = id === 'rs-all' ? settings.decks.map(function (d) { return d.id; }) : t.classList.contains('rsg') ? decksOf(t.getAttribute('data-id')).map(function (d) { return d.id; }) : [t.getAttribute('data-id')];
       ids1.forEach(function (x) { if (t.checked) editing2.ids.add(x); else editing2.ids.delete(x); });
