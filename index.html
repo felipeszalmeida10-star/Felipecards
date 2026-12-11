@@ -446,6 +446,9 @@ body.hasfab #app { padding-bottom: 72px; }
 .stbar .ask { margin: 0; }
 /* Antes de revelar, a pergunta fica no meio do cartão (e não colada no topo) */
 #app > article.card[data-act] .fr { margin-block: auto; }
+/* com a resposta à mostra: frente + verso ficam centralizados no card, sem um vazio grande embaixo */
+#app > article.card:not([data-act]) > .fr { margin-top: auto; }
+#app > article.card:not([data-act]) > :last-child { margin-bottom: auto; }
 #app > article.card { min-height: max(220px, calc(100vh - 262px)); min-height: max(220px, calc(100dvh - 262px)); }
 /* Tablet e telas largas: o app ocupa mais espaço e o cartão cresce (antes parecia um celular no meio da tela) */
 @media (min-width: 760px) {
@@ -4297,16 +4300,55 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function grpOfCard(c) { return grpOfDeck(dk(c)); }
   function ttsLang(c, side) { var g = grpOfCard(c); if (!g || special(c)) return ''; return side === 'b' ? (g.ttsb || '') : (g.tts || ''); }   // frente e verso têm idioma próprio (ex.: inglês na frente, nada ou português no verso)
   function ttsBtn(c, side) { return ttsLang(c, side) && window.speechSynthesis ? ' <button class="tts" data-act="tts" data-v="' + side + '" data-id="' + c.id + '" aria-label="Ouvir">🔊</button>' : ''; }
-  function speak(text, lang) {
-    try {
-      var S = window.speechSynthesis; if (!S || !text) return; S.cancel();
-      var u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = 0.95;
-      var vs = S.getVoices ? S.getVoices() : [], L = lang.toLowerCase();
-      var v = vs.filter(function (x) { return String(x.lang).replace('_', '-').toLowerCase() === L; })[0] || vs.filter(function (x) { return String(x.lang).slice(0, 2).toLowerCase() === L.slice(0, 2); })[0];
-      if (v) u.voice = v; S.speak(u);
-    } catch (e) {}
+  function vselHtml(id, lang, cur) {
+    if (!lang) return '';
+    var vs = voicesFor(lang); if (!vs.length) return '<p class="small muted">As vozes deste aparelho ainda não carregaram. Feche e abra esta janela.</p>';
+    return '<div class="row" style="gap:8px;align-items:flex-end"><label class="f" style="flex:1"><span class="lab">Voz ' + (id === 'g-ttsv' ? 'da frente' : 'do verso') + '</span><select id="' + id + '"><option value="">Padrão do aparelho</option>' +
+      vs.map(function (v) { return '<option value="' + esc(v.name) + '"' + (cur === v.name ? ' selected' : '') + '>' + esc(v.name) + ' (' + esc(v.lang) + ')</option>'; }).join('') + '</select></label>' +
+      '<button class="btn sm" data-act="ttstest" data-v="' + id + '" style="margin-bottom:2px">▶ Testar</button></div>';
   }
-  function speakCard(c, side) { var lang = ttsLang(c, side); if (lang) speak(plain(side === 'b' ? c.b : c.f).replace(/\s+/g, ' ').trim(), lang); }
+  // Atualiza as listas de voz da janela do grupo. No iPhone as vozes chegam com atraso: tenta de novo até aparecerem.
+  var VP_T = null;
+  function voicePickers(changed) {
+    var any = false;
+    [['g-tts', 'g-ttsv'], ['g-ttsb', 'g-ttsvb']].forEach(function (p) {
+      var ls = document.getElementById(p[0]), w = document.getElementById('w-' + p[1]); if (!ls || !w) return;
+      var cur = document.getElementById(p[1]), keep = cur && changed !== p[0] ? cur.value : ((group((editing2 || {}).id) || {})[p[1] === 'g-ttsv' ? 'ttsv' : 'ttsvb'] || '');
+      if (changed === p[0] || !cur) w.innerHTML = vselHtml(p[1], ls.value, keep);
+      if (ls.value && !document.getElementById(p[1])) any = true;
+    });
+    clearTimeout(VP_T); if (any) VP_T = setTimeout(function () { if (editing2 && editing2.t === 'grp') voicePickers(''); }, 500);
+  }
+  function voicesFor(lang) {
+    var S = window.speechSynthesis, vs = S && S.getVoices ? S.getVoices() : [], L = String(lang || '').toLowerCase();
+    var same = vs.filter(function (x) { return String(x.lang).replace('_', '-').toLowerCase() === L; });
+    return same.length ? same : vs.filter(function (x) { return String(x.lang).slice(0, 2).toLowerCase() === L.slice(0, 2); });
+  }
+  // Fala uma vez só, com a voz escolhida. No iPhone as vozes chegam com atraso e o cancel() às vezes não corta na hora:
+  // cada pedido novo invalida o anterior, espera a voz escolhida carregar (até ~1,5 s) e só então fala.
+  var SPK = 0;
+  function speak(text, lang, vname) {
+    var S = window.speechSynthesis; if (!S || !text) return;
+    var my = ++SPK, tries = 0;
+    try { S.cancel(); } catch (e) {}
+    (function go() {
+      if (my !== SPK) return;
+      var vs = voicesFor(lang), v = vname ? vs.filter(function (x) { return x.name === vname; })[0] : vs[0];
+      if (!v && vname && tries++ < 15) { setTimeout(go, 100); return; }   // voz escolhida ainda não carregou
+      if (!v) v = vs[0];
+      try {
+        if (S.speaking || S.pending) { S.cancel(); if (tries++ < 18) { setTimeout(go, 60); return; } }
+        var u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = 0.95; if (v) u.voice = v; S.speak(u);
+      } catch (e) {}
+    })();
+  }
+  // iPhone: a fala só é liberada depois de um toque; o primeiro toque no app "acorda" a voz com um texto vazio.
+  (function () {
+    var done = false, un = function () { if (done) return; done = true; try { var S = window.speechSynthesis; if (S && window.SpeechSynthesisUtterance) { var u = new SpeechSynthesisUtterance(' '); u.volume = 0; S.speak(u); } } catch (e) {} };
+    document.addEventListener('touchend', un, { once: true, passive: true }); document.addEventListener('click', un, { once: true });
+    try { if (window.speechSynthesis && window.speechSynthesis.addEventListener) window.speechSynthesis.addEventListener('voiceschanged', function () { if (editing2 && editing2.t === 'grp') render(); }); } catch (e) {}
+  })();
+  function speakCard(c, side) { var lang = ttsLang(c, side), g = grpOfCard(c); if (lang) speak(plain(side === 'b' ? c.b : c.f).replace(/\s+/g, ' ').trim(), lang, g ? (side === 'b' ? g.ttsvb : g.ttsv) : ''); }
   function typOn(c) { var g = grpOfCard(c); return !!(g && g.typ) && !special(c); }
   function typNorm(t) { return norm(plain(t)).replace(/[^a-z0-9]+/g, ' ').trim(); }
   function grabTyp() { var el = document.getElementById('typ'); if (el) ST.typed = el.value; }
@@ -5007,7 +5049,12 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
               var tb = g0 && g0.ttsb ? g0.ttsb : '', opt = function (cur) { return langs.map(function (l) { return '<option value="' + l[0] + '"' + (cur === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join(''); };
               return '<div class="row" style="gap:10px"><label class="f" style="flex:1"><span class="lab">Áudio da frente</span><select id="g-tts">' + opt(tl) + '</select></label>' +
                 '<label class="f" style="flex:1"><span class="lab">Áudio do verso</span><select id="g-ttsb">' + opt(tb) + '</select></label></div>' +
-                '<p class="small muted" style="margin-top:-6px">Voz do aparelho. Ex.: inglês na frente e desligado (ou português) no verso com a tradução.</p>' +
+                (function () {
+                  var vsel = function (id, lang, cur) { return '<div id="w-' + id + '">' + vselHtml(id, lang, cur) + '</div>'; };
+                  return vsel('g-ttsv', tl, g0 && g0.ttsv) + vsel('g-ttsvb', tb, g0 && g0.ttsvb);
+                })() +
+
+                '<p class="small muted" style="margin-top:-6px">Voz do aparelho. Ex.: inglês na frente e desligado (ou português) no verso com a tradução. No iPhone, o som só sai com a chave lateral fora do modo silencioso. Vozes masculinas em inglês costumam ser Aaron, Fred, Daniel ou Arthur (variam por aparelho).</p>' +
                 '<label class="ck"><input type="checkbox" id="g-tta"' + (g0 && g0.tta ? ' checked' : '') + '><span>Ler sozinho a frente e o verso</span></label>' +
                 '<label class="ck"><input type="checkbox" id="g-typ"' + (g0 && g0.typ ? ' checked' : '') + '><span>Digitar a resposta antes de ver (treino de escrita)</span></label>';
             })() +
@@ -5324,6 +5371,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   }
   function postRender() {
     ioWire();
+    if (editing2 && editing2.t === 'grp') voicePickers('');
     if (view === 'study' && ST.cur && !editing && !editing2) {
       var key = ST.cur.id + ':' + (ST.shown ? 1 : 0);
       if (ST.spoke !== key) {
@@ -5441,6 +5489,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       var gtE = document.getElementById('g-tts'), gaE = document.getElementById('g-tta'), gyE = document.getElementById('g-typ');
       if (gtE && gtE.value) gT.tts = gtE.value; else delete gT.tts;
       var gbE = document.getElementById('g-ttsb'); if (gbE && gbE.value) gT.ttsb = gbE.value; else delete gT.ttsb;
+      var gvE = document.getElementById('g-ttsv'), gvbE = document.getElementById('g-ttsvb');
+      if (gvE) { if (gvE.value && gT.tts) gT.ttsv = gvE.value; else delete gT.ttsv; } else if (!gT.tts) delete gT.ttsv;
+      if (gvbE) { if (gvbE.value && gT.ttsb) gT.ttsvb = gvbE.value; else delete gT.ttsvb; } else if (!gT.ttsb) delete gT.ttsvb;
       if (gaE && gaE.checked && (gT.tts || gT.ttsb)) gT.tta = true; else delete gT.tta;
       if (gyE && gyE.checked) gT.typ = true; else delete gT.typ;
       touchSettings(['groups', 'decks']);
@@ -5641,6 +5692,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         if (confirmKey !== 'unflagall') { confirmKey = 'unflagall'; render(); break; }
         confirmKey = ''; var ufl = flagList(); ufl.forEach(function (c) { setMeta(c, { fl: null }); }); pBulk(ufl); render(); toast(ufl.length + ' ' + plural(ufl.length, 'cartão desmarcado', 'cartões desmarcados')); break;
       case 'flag': var fc = cards.get(+id); if (fc) { setMeta(fc, { fl: isFlag(fc) ? null : 1 }); pContent(fc, false); render(); toast(isFlag(fc) ? 'Marcado para conferir (aparece no Início)' : 'Desmarcado'); } break;
+      case 'ttstest': var tsl = document.getElementById(v === 'g-ttsv' ? 'g-tts' : 'g-ttsb'), tsv = document.getElementById(v); if (tsl && tsl.value) speak(/^pt/.test(tsl.value) ? 'Olá! Esta é a voz do verso.' : /^es/.test(tsl.value) ? 'Hola, esta es una prueba.' : /^fr/.test(tsl.value) ? 'Bonjour, ceci est un test.' : /^de/.test(tsl.value) ? 'Hallo, das ist ein Test.' : /^it/.test(tsl.value) ? 'Ciao, questa è una prova.' : 'Hello! This is how your cards will sound.', tsl.value, tsv ? tsv.value : ''); break;
       case 'tts': var tc = cards.get(+id); if (tc) speakCard(tc, v || 'f'); break;
       case 'typ': break;
       case 'ionew': editing2 = null; openIo(null, id); break;
@@ -5716,6 +5768,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     else if (t.id === 'dq') { DK.q = t.value; DK.n = 100; var dl = document.getElementById('dklist'), d1 = deck(DK.id); if (dl && d1) dl.innerHTML = deckListHtml(d1); }
     else if (t.id === 'sr-q') { SR.q = t.value; var rr = document.getElementById('srres'); if (rr) rr.innerHTML = searchRes(); }
     else if (t.id === 'typ') { ST.typed = t.value; }
+    else if (t.id === 'g-tts' || t.id === 'g-ttsb') { voicePickers(t.id); }
     else if (t.id === 'ed-f') { var cpv = document.getElementById('czprev'); if (cpv) cpv.innerHTML = czPrev(t.value); var cjb = document.querySelector('[data-act="czjoin"]'); if (cjb) cjb.disabled = !hasCz(t.value); }
     else if (t.id === 'ret') { document.getElementById('retv').textContent = Math.round(t.value * 100) + '%'; }
   });
