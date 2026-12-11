@@ -1781,6 +1781,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function rkOf(id) { var v = ST.rk.get(id); if (v === undefined) { v = Math.random(); ST.rk.set(id, v); } return v; }
   // Prioridade: cartões da prova mais próxima primeiro; depois os da seguinte; por último os que não caem em prova.
   function prioMap(now) { var m = new Map(); settings.decks.forEach(function (d) { m.set(d.id, examInfo(d.id, now).prio); }); return m; }
+  function deckRank() { var gi = new Map(), m = new Map(); settings.groups.forEach(function (g, i) { gi.set(g.id, i); }); settings.decks.forEach(function (d, i) { m.set(d.id, (gi.has(d.gid) ? gi.get(d.gid) : 999) * 100000 + i); }); return m; }
   function byPrio(a, b, pm) { var x = pm.get(dk(a)), y = pm.get(dk(b)); return x === y ? 0 : x < y ? -1 : 1; }
   // Irmãos (lacunas da mesma omissão, retângulos da mesma imagem): depois de ver um, os outros ficam para amanhã.
   var BUR = { k: '', m: null };
@@ -1808,7 +1809,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       news.sort(function (a, b) { return byPrio(a, b, pm) || rkOf(a.id) - rkOf(b.id); });
     } else {
       due.sort(function (a, b) { return byPrio(a, b, pm) || a.st.due - b.st.due; });
-      news.sort(function (a, b) { return byPrio(a, b, pm) || ord(a) - ord(b) || a.id - b.id; });
+      // Progressivo: baralho por baralho, na ordem em que aparecem (grupos e baralhos); dentro do baralho, a ordem dos cartões.
+      var drk = deckRank();
+      news.sort(function (a, b) { return byPrio(a, b, pm) || (drk.get(dk(a)) || 0) - (drk.get(dk(b)) || 0) || ord(a) - ord(b) || a.id - b.id; });
     }
     ahead.sort(function (a, b) { return a.st.due - b.st.due; });
     var left = newBudget(scopeSepGroup(ST.scope));
@@ -5492,7 +5495,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (act.charAt(0) === 'q' && qClick(act, t, id, v)) return;
     switch (act) {
       case 'nav': var wasStudy = view === 'study'; ST.cur = null; go(v); if (wasStudy && v === 'home') setTimeout(maybeAutoOpt, 500); break;
-      case 'studyall': if (studySet().size) startStudy(studyScope(), settings.order === 'rand'); break;
+      case 'studyall': if (studySet().size) startStudy(studyScope(), true); break;   // o Estudar geral sempre mistura tudo
       case 'studyd': startStudy(new Set([id]), settings.order === 'rand'); break;
       case 'mix': if (UI.sel.size) startStudy(new Set(UI.sel), true); break;
       case 'exit': ST.cur = null; go('home'); setTimeout(maybeAutoOpt, 500); break;
