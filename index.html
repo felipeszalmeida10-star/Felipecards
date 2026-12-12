@@ -4182,7 +4182,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<div><b' + (od ? ' style="color:var(--g2)"' : '') + '>' + sd + '</b><span class="small muted">pendentes</span></div></div>' +
       masteryRow(agg).replace('class="mrow"', 'class="mrow" style="padding:0"') +
       '<button class="btn primary show" data-act="studygrp" data-id="' + esc(g.id) + '"' + (N ? '' : ' disabled') + '>' + (N ? 'Estudar (' + N + ')' : nsel ? 'Tudo em dia' : 'Marque baralhos abaixo') + '</button>' +
-      '<p class="small muted">Estuda só os baralhos marcados deste grupo. Os marcados também entram no Estudar do início.</p></div>';
+      '<p class="small muted">Estuda só os baralhos marcados deste grupo. ' + (g.sep ? 'Grupo separado: entra só aqui, com limite próprio de ' + (g.npd != null ? g.npd : settings.newPerDay) + ' novos por dia.' : g.off ? 'O grupo está fora do Estudar do início.' : 'Os marcados também entram no Estudar do início.') + '</p></div>';
     if (ds.length) {
       var allOn = nsel === ds.length;
       out += '<div class="row between"><label class="ck"><input type="checkbox" id="gp-all"' + (allOn ? ' checked' : '') + ' data-ind="' + (nsel && !allOn ? 1 : 0) + '"><span>Todos</span></label>' +
@@ -5566,8 +5566,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       if (gr >= 70 && gr <= 97) gT.ret = gr / 100; else delete gT.ret;
       if (gm >= 30) gT.mx = gm; else delete gT.mx;
       var gsE = document.getElementById('g-sep'), gnE = document.getElementById('g-npd');
-      if (gsE && gsE.checked) { gT.sep = true; var npd = Math.round(+(gnE && gnE.value)); gT.npd = isFinite(npd) && npd >= 0 ? Math.min(npd, 500) : settings.newPerDay; }
-      else { delete gT.sep; delete gT.npd; }
+      var npd = Math.round(+(gnE && gnE.value)); if (gnE && gnE.value !== '' && isFinite(npd) && npd >= 0) gT.npd = Math.min(npd, 500);   // guarda sempre; vale quando o grupo está separado
+      if (gsE && gsE.checked) gT.sep = true; else delete gT.sep;
       var geE = document.getElementById('g-emo'), gcE = document.querySelector('input[name="g-col"]:checked');
       if (geE && geE.value.trim()) gT.emo = geE.value.trim().slice(0, 8); else if (geE) delete gT.emo;
       if (gcE) { if (gcE.value === GCOL[0]) delete gT.col; else gT.col = gcE.value; }
