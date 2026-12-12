@@ -155,6 +155,14 @@ html[data-accent]:root:root[data-theme="dark"]:not([data-app-theme="light"]), ht
 .qan { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .qcar { color: var(--muted); width: 14px; text-align: center; }
 .qab { padding: 0 0 10px 10px; border-left: 2px solid var(--line); margin: 0 0 8px 6px; }
+
+/* comentários das questões: leitura confortável em sessões longas */
+.qac { font-size: 15px !important; line-height: 1.6 !important; color: var(--fg) !important; opacity: 1 !important; margin-top: 8px; }
+.qcm { font-size: 16px; line-height: 1.65; color: var(--fg); background: var(--surface2); border-radius: 12px; padding: 12px 14px; white-space: pre-wrap; }
+.qalt.dim { opacity: 1; }
+.qalt.dim > b { opacity: .5; }
+.qalt.dim > span { color: var(--muted); }
+.qalt.dim > span .qac { color: var(--fg) !important; }
 </style></head><body>
 <title>Felipecards</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -3484,7 +3492,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         (QSS.cutNote && !QSS.review ? '<p class="small muted">Você chegou a eliminar a correta com a tesoura: contou como "ficou entre duas" e a questão volta para revisão.</p>' : '') +
         (QSS.undo && !QSS.review ? '<button class="btn ghost sm qundo" data-act="qundoans">↶ Desfazer resposta (marquei a certeza errada)</button>' : '') +
         '<button class="btn ghost sm" data-act="qview" data-id="' + q.id + '">Editar ou apagar esta questão</button>';
-      if (q.c) h += '<div class="extra">' + fmt(q.c) + '</div>';
+      if (q.c) h += '<div class="qcm">' + fmt(q.c) + '</div>';
       if (!okA || ch || e[3] === 2) {
         h += '<div class="qwhy"><span class="lab">Por que errou?</span><div class="row wrap">' + [1, 2, 3, 4, 5, 6].map(function (i) { return '<button class="qtag' + (i === 6 ? ' qbadt' : '') + (e[5] === i ? ' on' : '') + '" data-act="qmot" data-v="' + i + '">' + QMOT[i] + '</button>'; }).join('') + '</div>' +
           (e[5] === 6 ? '<p class="small muted">Marcada como mal feita: este erro não conta nas estatísticas, não vai para os erros copiados e a questão sai das sessões. Dá para desmarcar aqui ou no Banco.</p>' : '') +
@@ -3697,7 +3705,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       return wrap('Questão', '<div class="row between"><h2>Questão</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' + qCardHead(q) +
         '<div class="qe">' + fmt(q.e) + '</div>' + (q.hi ? imgTag('q' + q.id) : '') +
         '<div class="small">' + q.a.map(function (x, i) { return '<div style="padding:3px 0' + (i === q.g ? ';color:var(--g4);font-weight:600' : '') + '">' + LET.charAt(i) + ') ' + fmt(x) + '</div>' + (q.ca && q.ca[i] ? '<div class="qac" style="margin:0 0 6px 18px">' + fmt(q.ca[i]) + '</div>' : ''); }).join('') + '</div>' +
-        (q.c ? '<div class="extra" style="font-size:14px">' + fmt(q.c) + '</div>' : '') +
+        (q.c ? '<div class="qcm">' + fmt(q.c) + '</div>' : '') +
         '<p class="small muted">' + (s && s.n ? s.ok + ' de ' + s.n + ' certas' + (s.done ? ' · fora da fila' : s.step >= 0 ? ' · volta em ' + new Date(s.due).toLocaleDateString('pt-BR') : '') : 'Nunca feita') + '</p>' +
         hist.slice(-5).map(function (e) { return '<p class="small muted">' + new Date(e[1]).toLocaleDateString('pt-BR') + ': ' + (e[2] ? 'acertou' : 'errou (' + LET.charAt(e[4]) + ')') + ' · ' + QCERT[e[3]] + (e[5] ? ' · ' + QMOT[e[5]] : '') + (e[6] ? ' · "' + esc(e[6]) + '"' : '') + '</p>'; }).join('') +
         '<label class="f"><span class="lab">Baralho</span><select id="qv-deck"><option value="">Sem baralho</option>' + settings.groups.map(function (g) { return '<optgroup label="' + esc(g.name) + '">' + decksOf(g.id).map(function (dd) { return '<option value="' + esc(dd.id) + '"' + (dd.id === qDeck(q) ? ' selected' : '') + '>' + esc(dd.name) + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>' +
