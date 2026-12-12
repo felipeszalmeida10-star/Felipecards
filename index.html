@@ -5625,6 +5625,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   // os eventos no nível da página, os botões continuam funcionando. Erros aparecem numa faixa vermelha.
   function showErr(msg) {
     if (BACKEND === 'firebase' && fbDeadErr(msg)) { fbRecover(); return; }
+    // "Script error." = erro dentro de um script de fora (Firebase), sem detalhes. Não assusta com faixa vermelha:
+    // confere se o Firebase continua vivo e, se não estiver, reconecta sozinho.
+    if (/^Script error\.?$/i.test(String(msg).trim())) { fbProbe(); return; }
     var d = document.getElementById('errbar');
     if (!d) { d = document.createElement('div'); d.id = 'errbar'; d.addEventListener('click', function () { d.remove(); }); document.body.appendChild(d); }
     d.textContent = 'Erro no app (mande um print e toque para fechar): ' + String(msg).slice(0, 300);
@@ -6086,7 +6089,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     };
   }
   function loadScript(src) {
-    return new Promise(function (res, rej) { var el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = function () { rej(new Error('script')); }; document.head.appendChild(el); });
+    return new Promise(function (res, rej) { var el = document.createElement('script'); el.crossOrigin = 'anonymous'; el.src = src; el.onload = res; el.onerror = function () { rej(new Error('script')); }; document.head.appendChild(el); });
   }
   function fbLoadSdk() {
     if (window.firebase && window.firebase.firestore && window.firebase.auth) return Promise.resolve();
@@ -6104,6 +6107,11 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (meta || !chunks) { fbBig(); if (!meta) seq('meta', function () { return col.doc('meta').set({ layout: 2 }).then(function () { known.add('meta'); }); }); }
   }
   var FSI = null;
+  function fbProbe() {
+    if (BACKEND !== 'firebase' || !FSI || !uid || FBDEAD) return;
+    fbTry(function () { return FSI.collection('users').doc(uid).collection('data').doc('meta').get({ source: 'cache' }); })
+      .catch(function (e) { if (fbDeadErr(e)) fbRecover(); });
+  }
   // Ao voltar para o app: confere se o Firestore ainda está vivo (leitura só do aparelho, não conta no limite).
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState !== 'visible' || BACKEND !== 'firebase' || !FSI || !uid || FBDEAD) return;
