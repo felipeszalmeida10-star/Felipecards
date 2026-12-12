@@ -147,6 +147,14 @@ html[data-accent]:root:root[data-theme="dark"]:not([data-app-theme="light"]), ht
   .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
   .kpis { grid-template-columns: repeat(4, 1fr); }
 }
+.qtareas { padding: 4px 14px; }
+.qarea { border-top: 1px solid var(--line); }
+.qarea:first-child { border-top: 0; }
+.qah { display: flex; align-items: center; gap: 4px; }
+.qat { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 14px 0; font: inherit; color: var(--fg); text-align: left; cursor: pointer; }
+.qan { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.qcar { color: var(--muted); width: 14px; text-align: center; }
+.qab { padding: 0 0 10px 10px; border-left: 2px solid var(--line); margin: 0 0 8px 6px; }
 </style></head><body>
 <title>Felipecards</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -2121,7 +2129,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       return DLS.save({ filename: filename, data: text }).then(function () { toast('Arquivo salvo'); return true; }, function (e) {
         var c = e && e.code;
         if (c === 'declined') return false;
-        toast(c === 'too_large' ? 'Arquivo grande demais para salvar daqui' : 'Não consegui salvar o arquivo (' + (c || 'erro') + ')');
+        toast(c === 'too_large' ? 'Arquivo grande demais para salvar daqui' : c === 'rate_limited' ? 'Muitos arquivos seguidos: espere um minuto e tente de novo (no site do GitHub não tem esse limite)' : 'Não consegui salvar o arquivo (' + (c || 'erro') + ')');
         return false;
       });
     }
@@ -3250,7 +3258,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var noDeck = 0; Q.forEach(function (q) { if (!qDeck(q)) noDeck++; });
     h += '<div class="panel"><h2>Banco de questões</h2><p class="small muted">' + Q.size + ' ' + plural(Q.size, 'questão', 'questões') + (noDeck ? ' · ' + noDeck + ' sem baralho' : '') + '</p>' +
       '<div class="qgrid"><button class="btn" data-act="nav" data-v="qbank">Ver questões</button><button class="btn" data-act="nav" data-v="qimport">Importar</button>' +
-      '<button class="btn" data-act="nav" data-v="qtemas">Ligar temas' + (noDeck ? ' (' + noDeck + ')' : '') + '</button><button class="btn" data-act="qnew">Nova questão</button>' +
+      '<button class="btn" data-act="nav" data-v="qtemas">Temas e áreas: ligar e renomear' + (noDeck ? ' (' + noDeck + ')' : '') + '</button><button class="btn" data-act="qnew">Nova questão</button>' +
       '<button class="btn qwide" data-act="qcopy" data-v="temas">Copiar meus temas</button><button class="btn qwide" data-act="qexpall">Exportar todas as questões (.zip)</button></div>' +
       '<label class="ck"><input type="checkbox" id="qshuf"' + (settings.qShuf !== false ? ' checked' : '') + '><span>Embaralhar alternativas<br><span class="small muted">As letras originais continuam, para bater com o comentário.</span></span></label>' +
       '<label class="ck"><input type="checkbox" id="qtimer"' + (settings.qTimer !== false ? ' checked' : '') + '><span>Mostrar cronômetro<br><span class="small muted">Tempo da questão e da sessão. O tempo é guardado mesmo desligado.</span></span></label></div>';
@@ -3596,16 +3604,28 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var row = function (x) {
       var a = x[1], cur = a.decks.size === 1 && !a.free ? Array.from(a.decks.keys())[0] : '', g = a.free && x[0] !== '(sem tema)' ? qGuessDeck(x[0]) : '';
       var info = a.free ? a.free + ' sem baralho' + (a.decks.size ? ', ' + (a.n - a.free) + ' ligadas' : '') : a.decks.size > 1 ? 'em ' + a.decks.size + ' baralhos' : esc(deckPath(cur));
-      return '<div class="qtema"><div class="row between"><b>' + esc(x[0]) + '</b><span class="chip">' + a.n + '</span></div><span class="small muted">' + info + (g ? ' · sugestão: ' + esc(deckPath(g)) : '') + '</span>' +
+      return '<div class="qtema"><div class="row between"><b>' + esc(x[0]) + '</b><span class="row" style="gap:6px">' + (x[0] !== '(sem tema)' ? '<button class="btn ghost sm" data-act="qtmren" data-v="' + esc(x[0]) + '" aria-label="Renomear tema">✎</button>' : '') + '<span class="chip">' + a.n + '</span></span></div><span class="small muted">' + info + (g ? ' · sugestão: ' + esc(deckPath(g)) : '') + '</span>' +
         '<select class="qtsel" data-tm="' + esc(x[0]) + '"><option value="">' + (cur ? 'Sem baralho' : a.decks.size > 1 ? 'Ligar todas a um baralho…' : 'Escolher baralho…') + '</option>' + qDeckOpts(cur) + '</select></div>';
     };
-    var free = ents.filter(function (x) { return x[1].free; }).sort(function (a, b) { return b[1].free - a[1].free; });
-    var done = ents.filter(function (x) { return !x[1].free; }).sort(function (a, b) { return a[0].localeCompare(b[0]); });
-    return '<div class="sbar"><button class="btn ghost" data-act="qback">← Questões</button></div><h1>Ligar temas</h1>' +
+    // Organizado por área, em caixinhas que abrem (como na tela de Questões).
+    var byA = new Map(); Q.forEach(function (q) { var a = q.ar || 'Sem área', t = q.tm || '(sem tema)'; if (!byA.has(a)) byA.set(a, new Set()); byA.get(a).add(t); });
+    var areas = Array.from(byA.keys()).sort(function (a, b) { return a === 'Sem área' ? 1 : b === 'Sem área' ? -1 : a.localeCompare(b); });
+    var open = UI.qtOpen || (UI.qtOpen = {}), nFree = ents.filter(function (x) { return x[1].free; }).length;
+    var html = areas.map(function (a) {
+      var tms = Array.from(byA.get(a)).map(function (t) { return [t, by.get(t)]; }).filter(function (x) { return x[1]; });
+      tms.sort(function (x, y) { return (y[1].free ? 1 : 0) - (x[1].free ? 1 : 0) || x[0].localeCompare(y[0]); });
+      var nf = 0; Q.forEach(function (q) { if ((q.ar || 'Sem área') === a && (!q.k || !deck(q.k))) nf++; });
+      var isOpen = open[a] !== undefined ? !!open[a] : nf > 0;   // áreas com tema sem baralho já abrem
+      return '<div class="qarea' + (isOpen ? ' open' : '') + '"><div class="qah"><button class="qat" data-act="qtarea" data-v="' + esc(a) + '" aria-expanded="' + isOpen + '"><span class="qan">' + esc(a) + '</span>' +
+        (nf ? '<span class="chip" style="color:var(--g2)">' + nf + ' sem baralho</span>' : '') + '<span class="chip">' + tms.length + ' ' + plural(tms.length, 'tema', 'temas') + '</span><span class="qcar">' + (isOpen ? '▾' : '▸') + '</span></button>' +
+        (a !== 'Sem área' ? '<button class="btn ghost sm" data-act="qarren" data-v="' + esc(a) + '" aria-label="Renomear área ' + esc(a) + '">✎</button>' : '') + '</div>' +
+        (isOpen ? '<div class="qab">' + tms.map(row).join('') + '</div>' : '') + '</div>';
+    }).join('');
+    return '<div class="sbar"><button class="btn ghost" data-act="qback">← Questões</button></div><h1>Temas e áreas</h1>' +
       '<div class="panel"><p class="small muted">Escolha o baralho de cada tema uma vez: todas as questões do tema passam para ele, e as próximas importadas com o mesmo tema já entram ligadas. Criou um baralho depois de importar? Volte aqui e ligue o tema a ele.</p>' +
       (guess ? '<button class="btn primary" data-act="qautolink">Ligar automático pelos nomes (' + guess + ' ' + plural(guess, 'tema', 'temas') + ')</button>' : '') +
-      (free.length ? '<span class="lab">Com questões sem baralho</span>' + free.map(row).join('') : '<p class="small muted">Todas as questões já têm baralho.</p>') + '</div>' +
-      (done.length ? '<div class="panel"><span class="lab">Já ligados (dá para trocar)</span>' + done.map(row).join('') + '</div>' : '');
+      '<p class="small muted">' + (nFree ? nFree + ' ' + plural(nFree, 'tema ainda sem baralho', 'temas ainda sem baralho') + ' (o número em laranja mostra onde). ' : 'Todas as questões já têm baralho. ') + 'Toque numa área para abrir; o ✎ renomeia a área ou o tema.</p></div>' +
+      (areas.length ? '<div class="panel qtareas">' + html + '</div>' : '');
   }
   function qLinkTema(tm, did) {
     var ids = [];
@@ -3619,6 +3639,29 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var X = editing2; if (!X) return null;
     var wrap = function (lbl, body) { return '<div class="modal" id="mbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="' + lbl + '">' + body + '</div></div>'; };
     if (X.t === 'qfilt') return wrap('Filtros', qFiltHtml());
+    if (X.t === 'qarren') {
+      var an = 0; Q.forEach(function (q) { if ((q.ar || '') === X.ar) an++; });
+      var others = []; Q.forEach(function (q) { if (q.ar && q.ar !== X.ar && others.indexOf(q.ar) < 0) others.push(q.ar); }); others.sort();
+      return wrap('Renomear área', '<div class="row between"><h2>Renomear área</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
+        '<label class="f"><span class="lab">Novo nome</span><input type="text" id="qar-new" value="' + esc(X.ar) + '" maxlength="80" list="qar-list"></label>' +
+        '<datalist id="qar-list">' + others.map(function (o) { return '<option value="' + esc(o) + '">'; }).join('') + '</datalist>' +
+        (others.length ? '<div class="row wrap" style="gap:6px"><span class="small muted">Juntar com:</span>' + others.map(function (o) { return '<button class="btn sm" data-act="qarpick" data-v="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div>' : '') +
+        '<p class="small muted">' + an + ' ' + plural(an, 'questão', 'questões') + '. Se o nome já existir, as duas áreas viram uma só (ex.: "Cirurgia Geral" → "Cirurgia").</p>' +
+        '<button class="btn primary" data-act="qarrensave">Renomear</button>');
+    }
+    if (X.t === 'qtmren') {
+      var rd = qTemaMap().get(X.tm), rdk = rd && rd.decks.size === 1 && !rd.free ? Array.from(rd.decks.keys())[0] : '';
+      return wrap('Renomear ou mover tema', '<div class="row between"><h2>Tema</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
+        '<label class="f"><span class="lab">Nome</span><input type="text" id="qtm-new" value="' + esc(X.tm) + '" maxlength="80"></label>' +
+        (function () {
+          var ars = {}, cur = {}; Q.forEach(function (q) { if (q.ar) ars[q.ar] = 1; if ((q.tm || '') === X.tm) cur[q.ar || ''] = 1; });
+          var curK = Object.keys(cur), one = curK.length === 1 ? curK[0] : '';
+          return '<label class="f"><span class="lab">Área</span><select id="qtm-area"><option value="">' + (one ? 'Manter em ' + esc(one || 'sem área') : 'Manter (está em ' + curK.length + ' áreas)') + '</option>' +
+            Object.keys(ars).sort().filter(function (a) { return a !== one; }).map(function (a) { return '<option value="' + esc(a) + '">Mover para ' + esc(a) + '</option>'; }).join('') + '</select></label>';
+        })() +
+        '<p class="small muted">' + (rd ? rd.n + ' ' + plural(rd.n, 'questão', 'questões') + '. ' : '') + (rdk ? 'Este tema está ligado ao baralho ' + esc(deckPath(rdk)) + ': o baralho também ganha o novo nome, para os dois continuarem iguais. ' : '') + 'Se o nome já existir, os dois temas viram um só. Na Área, dá para mover todas as questões do tema para outra área.</p>' +
+        '<button class="btn primary" data-act="qtmrensave">Salvar</button>');
+    }
     if (X.t === 'qcopy') {
       var txt = qCopyText(), nE = X.kind === 'err' ? qErrSel(X).length : 0, eDk = X.kind === 'err' ? qErrDecks(X.per) : [];
       if (X.tm && !eDk.some(function (o) { return o.k === X.tm; })) { X.tm = ''; txt = qCopyText(); nE = X.kind === 'err' ? qErrSel(X).length : 0; }
@@ -3823,6 +3866,32 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       case 'qmres': QMK.res = id; go('qmockres'); return true;
       case 'qmrev': qmReview(id, v); return true;
       case 'qtmfix': var tf = qTemaDiff(); tf.forEach(function (x) { var q = Q.get(x); q.tm = deck(q.k).name; }); pQ(tf); toast(tf.length + ' ' + plural(tf.length, 'questão agora usa', 'questões agora usam') + ' o baralho como tema'); render(); return true;
+      case 'qtmren': editing2 = { t: 'qtmren', tm: v }; render(); return true;
+      case 'qarren': editing2 = { t: 'qarren', ar: v }; render(); return true;
+      case 'qtarea': UI.qtOpen = UI.qtOpen || {}; UI.qtOpen[v] = t.getAttribute('aria-expanded') !== 'true'; render(); return true;
+      case 'qarpick': var qa0 = document.getElementById('qar-new'); if (qa0) qa0.value = v; return true;
+      case 'qarrensave': {
+        var X3 = editing2, el3 = document.getElementById('qar-new'), na = el3 ? el3.value.trim().replace(/\s+/g, ' ') : '';
+        if (!X3 || !na) { toast('Escreva o novo nome'); return true; }
+        if (na === X3.ar) { editing2 = null; render(); return true; }
+        var ids3 = []; Q.forEach(function (q) { if ((q.ar || '') === X3.ar) { q.ar = na; ids3.push(q.id); } });
+        if (QV && QV.area && QV.area.indexOf(X3.ar) >= 0) QV.area = QV.area.map(function (a) { return a === X3.ar ? na : a; }).filter(function (a, i, arr) { return arr.indexOf(a) === i; });
+        if (ids3.length) pQ(ids3);
+        editing2 = null; render(); toast('Área renomeada: ' + ids3.length + ' ' + plural(ids3.length, 'questão', 'questões')); return true;
+      }
+      case 'qtmrensave': {
+        var X2 = editing2, el2 = document.getElementById('qtm-new'), nn = el2 ? el2.value.trim().replace(/\s+/g, ' ') : '';
+        if (!X2 || !nn) { toast('Escreva o novo nome'); return true; }
+        var ae = document.getElementById('qtm-area'), na2 = ae ? ae.value : '';
+        if (nn === X2.tm && !na2) { editing2 = null; render(); return true; }
+        var info = qTemaMap().get(X2.tm), lk = info && info.decks.size === 1 && !info.free ? Array.from(info.decks.keys())[0] : '', ids2 = [];
+        Q.forEach(function (q) { if ((q.tm || '') === X2.tm) { q.tm = nn; if (na2) q.ar = na2; ids2.push(q.id); } });
+        var mp2 = settings.qMap || {}; if (mp2[norm(X2.tm)] != null) { mp2[norm(nn)] = mp2[norm(X2.tm)]; delete mp2[norm(X2.tm)]; settings.qMap = mp2; pSettings(['qMap']); }
+        if (lk && deck(lk) && nn !== X2.tm) { deck(lk).name = nn; pSettings(['decks']); }
+        if (ids2.length) pQ(ids2);
+        editing2 = null; render(); toast((nn !== X2.tm ? 'Tema renomeado' : 'Tema movido') + (na2 ? ' para ' + na2 : '') + ': ' + ids2.length + ' ' + plural(ids2.length, 'questão', 'questões') + (lk && nn !== X2.tm ? ' e o baralho' : ''));
+        return true;
+      }
       case 'qtmkeep': settings.qTmKeep = true; pSettings(['qTmKeep']); render(); return true;
       case 'qhomerev':
         var hd = [], hn = Date.now(); Q.forEach(function (q) { if (q.bad) return; var s1 = QS.get(q.id); if (s1 && s1.n && !s1.done && s1.step >= 0 && s1.due <= hn) hd.push(q); });
@@ -5377,8 +5446,17 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     LASTK = X.k; editing2 = null; render();
     toast(X.cg == null ? changed.length + ' ' + plural(changed.length, 'cartão criado', 'cartões criados') : 'Salvo' + (nNew ? ' · ' + nNew + ' ' + plural(nNew, 'novo', 'novos') : '') + (kill.length ? ' · ' + kill.length + ' ' + plural(kill.length, 'apagado', 'apagados') : ''));
   }
+  // iPhone: com o teclado aberto, a janela (modal) acompanha a área visível em vez de ficar escondida atrás do teclado.
+  function fitModal() {
+    var vv = window.visualViewport, m = document.querySelector('#modal .modal'); if (!m) return;
+    if (!vv || vv.height >= window.innerHeight - 40) { m.style.top = ''; m.style.height = ''; m.style.bottom = ''; return; }
+    m.style.top = vv.offsetTop + 'px'; m.style.height = vv.height + 'px'; m.style.bottom = 'auto';
+    var sh = m.querySelector('.sheet'), a = document.activeElement; if (sh) sh.style.maxHeight = (vv.height - 8) + 'px';
+    if (a && sh && sh.contains(a) && a.scrollIntoView) try { a.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  }
+  if (window.visualViewport) { window.visualViewport.addEventListener('resize', fitModal); window.visualViewport.addEventListener('scroll', fitModal); }
   function postRender() {
-    ioWire();
+    ioWire(); fitModal();
     if (editing2 && editing2.t === 'grp') voicePickers('');
     if (view === 'study' && ST.cur && !editing && !editing2) {
       var key = ST.cur.id + ':' + (ST.shown ? 1 : 0);
