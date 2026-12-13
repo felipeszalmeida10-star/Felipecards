@@ -5000,7 +5000,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   }
   function previewHtml() {
     if (!IMP.text.trim()) return '';
-    var plan = planImport(), rows = plan.rows;
+    var plan = IMP.busy && IMP.plan ? IMP.plan : planImport(), rows = plan.rows;
     var out = '<label class="ck small"><input type="checkbox" id="hdr"' + (IMP.hdr ? ' checked' : '') + '> Primeira linha é cabeçalho</label>';
     var nrf = plan.rf.length, npos = rows.filter(function (r) { return r.pos != null; }).length;
     out += dupHtml(plan);
@@ -5623,6 +5623,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function doImport() {
     if (IMP.busy) return;
     var plan = planImport(); if (!plan.rows.length && !plan.rf.length) return;
+    IMP.plan = plan;   // durante a importação a prévia usa este plano: os cartões novos já estão no app e não podem virar 'repetidos'
     var rfNow = Date.now(), rfList = [];
     plan.rf.forEach(function (cid) { var c = cards.get(cid); if (c && c.st && c.st.due > rfNow) { c.st.due = rfNow - 1000; rfList.push(c); } });
     if (rfList.length) pStates(rfList);
@@ -5675,7 +5676,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       var rpDel = added.length ? plan.rp.map(function (cid) { return cards.get(cid); }).filter(Boolean) : [];
       if (rpDel.length) deleteCards(rpDel);
       if (lastG) UI.closed[lastG] = false; saveUI();
-      IMP.text = ''; IMP.src = ''; IMP.files = null; IMP.zip = ''; IMP.busy = false; view = 'home'; render();
+      IMP.text = ''; IMP.src = ''; IMP.files = null; IMP.zip = ''; IMP.busy = false; IMP.plan = null; view = 'home'; render();
       toast(added.length + ' ' + plural(added.length, 'cartão importado', 'cartões importados') + (rpDel.length ? ' · ' + rpDel.length + ' ' + plural(rpDel.length, 'antigo apagado', 'antigos apagados') : '') + (okImg ? ' · ' + okImg + ' ' + plural(okImg, 'imagem', 'imagens') : '') +
         (failImg ? ' · ' + failImg + ' ' + plural(failImg, 'imagem falhou', 'imagens falharam') : '') + (okAud ? ' · ' + okAud + ' ' + plural(okAud, 'áudio/vídeo', 'áudios/vídeos') : '') + (failAud ? ' · ' + failAud + ' ' + plural(failAud, 'mídia falhou', 'mídias falharam') + ' (máx. 8 MB)' : '') + (skipped ? ' · ' + skipped + ' repetidos ignorados' : '') + (nPlaced ? ' · ' + nPlaced + ' na posição sugerida' : '') + (plan.rf.length ? ' · ' + plan.rf.length + ' já existentes para revisar' : ''));
     }
