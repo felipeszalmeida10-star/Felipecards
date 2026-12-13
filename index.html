@@ -1831,7 +1831,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       if (c.m && c.m.cg != null && bur.size) { var bs = bur.get(c.m.cg); if (bs && !bs.has(c.id)) return; }
       if (!c.st) news.push(c);
       else if (c.st.due <= now) due.push(c);
-      else { if ((c.st.due <= now + LEARN_AHEAD || ST.extra === 'ahead') && !(ST.only && ST.odone && ST.odone.has(c.id))) ahead.push(c); if (c.st.due < future) future = c.st.due; }
+      // Adiantado: um cartão já visto nesta sessão não volta (senão o que acabou de ganhar intervalo curto vira 'o que vence mais cedo' de novo).
+      else { if ((c.st.due <= now + LEARN_AHEAD || ST.extra === 'ahead') && !((ST.only || ST.extra === 'ahead') && ST.odone && ST.odone.has(c.id))) ahead.push(c); if (c.st.due < future) future = c.st.due; }
     });
     var pm = prioMap(now);
     if (ST.mix) {
@@ -1860,7 +1861,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     ST.t0c = Date.now();
     if (q.due.length) { ST.cur = q.due[0]; ST.kind = 'Revisão'; }
     else if (q.news.length) { ST.cur = q.news[0]; ST.kind = 'Novo'; }
-    else if (q.ahead.length) { ST.cur = q.ahead[0]; ST.kind = 'Adiantado'; }
+    // Antes da hora só quando você escolhe adiantar (ou no reforço). Acabou a fila: para e pergunta, em vez de puxar sozinho
+    // os que voltam em poucos minutos (que ficavam voltando de novo e de novo).
+    else if (q.ahead.length && (ST.extra === 'ahead' || ST.only)) { ST.cur = q.ahead[0]; ST.kind = 'Adiantado'; }
     else ST.cur = null;
     ST.shown = false; ST.typed = '';
     if (ST.cur) { if (ST.cur.hf) getImg(ST.cur.id + '_f'); if (ST.cur.hb) getImg(ST.cur.id + '_b'); }
@@ -1883,7 +1886,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     ST.cur = null; ST.undo = []; ST.rk = new Map(); ST.rd = null; ST.scope = null; ST.mix = false; ST.extra = 'ahead'; ST.odone = null; ST.only = new Set(list.map(function (c) { return c.id; })); view = 'study'; render();
   }
   // Estudo extra depois de zerar a fila: revisar adiantado (conta no agendamento).
-  function startExtra(mode) { ST.cur = null; ST.undo = []; ST.rd = null; ST.extra = mode; view = 'study'; render(); }
+  function startExtra(mode) { ST.cur = null; ST.undo = []; ST.rd = null; ST.extra = mode; ST.odone = null; view = 'study'; render(); }
   /* Página do baralho (estilo Brainscape): números, Estudar e a lista de cartões; tocar num cartão abre a visualização. */
   var DK = { id: null, n: 100, q: '' }, BR = { ids: [], i: 0, shown: false, anim: '' };
   function deckCards(id) { var a = []; cards.forEach(function (c) { if (dk(c) === id) a.push(c); }); a.sort(function (x, y) { return ord(x) - ord(y) || x.id - y.id; }); return a; }
@@ -2003,13 +2006,16 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   }
   function extraPanel() {
     var n = extraCounts(); if (!n.ahead) return '';
-    return '<div class="panel"><h2>Estudo extra, por sua conta</h2><p class="small muted">As revisões previstas para agora estão zeradas. O que vier daqui pra frente é extra.</p>' +
-      (n.ahead ? '<button class="btn" data-act="extra" data-v="ahead">Revisar adiantado (' + n.ahead + ')</button><p class="small muted">Os cartões que vencem mais cedo. Conta no agendamento, mas rende menos do que revisar no dia certo.</p>' : '') +
+    var now = Date.now(), soon = 0; cards.forEach(function (c) { if (ST.scope && !ST.scope.has(dk(c))) return; if (c.st && c.st.due > now && c.st.due <= now + LEARN_AHEAD) soon++; });
+    return '<div class="panel"><h2>Quer adiantar?</h2><p class="small">Você limpou os novos e as revisões de agora. <b>O recomendado é parar aqui:</b> revisar antes da hora rende menos e faz o FSRS espaçar menos aquele cartão.</p>' +
+      (soon ? '<p class="small muted">' + soon + ' ' + plural(soon, 'cartão que você acabou de ver volta', 'cartões que você acabou de ver voltam') + ' nos próximos minutos. Não precisa esperar aqui: eles aparecem quando você abrir o app de novo.</p>' : '') +
+      '<button class="btn primary" data-act="exit">Parar por agora (recomendado)</button>' +
+      '<button class="btn" data-act="extra" data-v="ahead">Adiantar mesmo assim (' + n.ahead + ')</button><p class="small muted">Começa pelos que vencem mais cedo, cada cartão uma vez só. Conta no agendamento.</p>' +
       '</div>';
   }
   function rate(lv) {
     var c = ST.cur; if (!c) return;
-    if (ST.only) { if (!ST.odone) ST.odone = new Set(); ST.odone.add(c.id); }
+    if (ST.only || ST.extra === 'ahead') { if (!ST.odone) ST.odone = new Set(); ST.odone.add(c.id); }
     var now = Date.now(), wasNew = !c.st, prev = c.st ? Object.assign({}, c.st) : null;
     var elapsed = c.st ? Math.max(0, (now - c.st.last) / 864e5) : 0, ns, due;
     if (wasNew) {
@@ -2037,7 +2043,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function undo() {
     var u = ST.undo.pop(); if (!u) return;
     var c = cards.get(u.id); if (!c) return;
-    c.st = u.prev;
+    c.st = u.prev; if (ST.odone) ST.odone.delete(c.id);
     if (ST.rd && ST.rd.done > 0) { ST.rd.done--; if (u.lv >= 1 && u.lv <= 5) ST.rd.g[u.lv - 1] = Math.max(0, ST.rd.g[u.lv - 1] - 1); }
     if (u.counted) { if (u.wasNew) { settings.newDone = Math.max(0, settings.newDone - 1); if (u.sepG && settings.newBy) settings.newBy[u.sepG] = Math.max(0, (settings.newBy[u.sepG] || 0) - 1); } else settings.revDone = Math.max(0, settings.revDone - 1); }
     if (u.seq in RL) { RL.length = u.seq; rlNext = u.seq; rlCount = Math.max(0, rlCount - 1); RLGEN++; }
@@ -4662,10 +4668,10 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         (soon ? '<div><span>Voltam em minutos (errados agora)</span><b>' + soon + '</b></div>' : '') +
         '<div><span>Tempo estimado restante</span><b>' + (more + soon ? fmtMin((more + soon) * avgSecs() / 60) : '—') + '</b></div>' +
       '</div>';
-    if (!more) out += '<p class="small muted">' + (soon ? 'Fila zerada por agora; os errados voltam em minutos.' : 'Não há mais cards na fila' + (q.future < Infinity ? '; o próximo volta em ' + fmtMs(q.future - Date.now()) : '') + '.') + '</p>';
+    if (!more) out += '<p class="small muted">' + (soon ? 'Fila zerada por agora. Os que você acabou de ver voltam em minutos: aparecem quando você abrir de novo.' : 'Não há mais cards na fila' + (q.future < Infinity ? '; o próximo volta em ' + fmtMs(q.future - Date.now()) : '') + '.') + '</p>';
     out += '<div class="row wrap ckbtns" style="justify-content:center;width:100%">' +
-      (more || soon ? '<button class="btn primary" data-act="nextround" style="flex:1.4;white-space:nowrap">Próxima rodada (' + (more ? nxt : Math.min(soon, rd.size || soon)) + ')</button>' : '') +
-      '<button class="btn' + (more || soon ? '' : ' primary') + '" data-act="exit" style="flex:1;white-space:nowrap">Voltar ao início</button></div>' +
+      (more ? '<button class="btn primary" data-act="nextround" style="flex:1.4;white-space:nowrap">Próxima rodada (' + nxt + ')</button>' : '') +
+      '<button class="btn' + (more ? '' : ' primary') + '" data-act="exit" style="flex:1;white-space:nowrap">Voltar ao início</button></div>' +
       (!more && q.newTotal > q.news.length ? '<button class="btn" data-act="bonus" style="width:100%">Passar do limite: +10 novos (' + (q.newTotal - q.news.length) + ' além do limite)</button>' : '') +
       '</div>';
     if (!more && !ST.extra) out += extraPanel();
@@ -4950,9 +4956,20 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     // Repetidos: compara com todos os cartões do app (qualquer baralho), ignorando maiúsculas, acentos, espaços, pontuação e negrito.
     var nk = function (t) { return norm(plain(String(t || '').replace(/\*\*/g, ''))).replace(/[^a-z0-9{}]+/g, ' ').trim(); };
     var exF = new Map(); cards.forEach(function (c) { var kf = nk(c.f); if (!kf) return; var a = exF.get(kf) || []; a.push(c); exF.set(kf, a); });
-    var same = [], sameQ = [], inFile = 0, kept = [], fileSeen = new Set();
+    var same = [], sameQ = [], inFile = 0, kept = [], fileSeen = new Set(), medN = new Map(), medC = new Map();
+    cards.forEach(function (c) { if (!(c.hf || c.hb || c.af || c.ab)) return; var k0 = dk(c) + '\u0001' + c.f + '\u0001' + c.b; medN.set(k0, (medN.get(k0) || 0) + 1); medC.set(k0, c); });
+    function deckIdByName(gn, dn) { var g = settings.groups.find(function (x) { return norm(x.name) === norm(gn); }); if (!g) return ''; var d = settings.decks.find(function (x) { return x.gid === g.id && norm(x.name) === norm(dn); }); return d ? d.id : ''; }
     out.forEach(function (r) {
-      var kf = nk(r.f), kb = nk(r.b), ex = r.imf || r.imb ? null : exF.get(kf);
+      if (r.imf || r.imb || r.auf || r.aub) {
+        // Com imagem ou áudio o texto pode se repetir com mídia diferente (ex.: dois ECGs de FA). Compara pela quantidade:
+        // se o baralho já tem N cartões com mídia e este mesmo texto, as N primeiras linhas iguais do arquivo contam como já importadas
+        // e as que sobrarem entram (assim reimportar o mesmo .zip não duplica e recupera as que ficaram de fora antes).
+        var mdid = deckIdByName(r.g, r.k), mk = mdid ? mdid + '\u0001' + r.f + '\u0001' + r.b : '';
+        if (mk && (medN.get(mk) || 0) > 0) { medN.set(mk, medN.get(mk) - 1); same.push({ r: r, c: medC.get(mk) }); if (IMP.skipSame !== false) return; }
+        kept.push(r); return;
+      }
+      var kf = nk(r.f), kb = nk(r.b), ex = exF.get(kf);
+      if (!kf) { kept.push(r); return; }
       if (fileSeen.has(kf + '|' + kb)) { inFile++; return; } fileSeen.add(kf + '|' + kb);
       if (ex && !rpIds.length) {
         var eq = ex.filter(function (c) { return nk(c.b) === kb; })[0];
@@ -5050,6 +5067,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
+  var APPV = '145 · 13/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
@@ -5121,7 +5139,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     h += '<div class="panel"><h2>Atalhos de teclado</h2><p class="small muted">Para tablet com teclado ou computador.</p><p class="small"><b>Cartões:</b> espaço ou Enter mostra a resposta · 1 a 5 dá a nota · Z desfaz.<br><b>Questões:</b> A a E escolhe · 1 sabia, 2 entre duas, 3 chutei · Enter ou → próxima.<br><b>Simulado:</b> A a E marca · ← → muda de questão.</p></div>';
     h += '<div class="panel"><h2>Dados</h2><p class="small muted">' + cards.size + ' cartões. ' + (mode === 'db' ? (BACKEND === 'firebase' ? 'Guardados no seu projeto Firebase, com cópia neste aparelho.' : 'Guardados na sua conta Claude, privados para você.') : 'Guardados só neste navegador; limpar os dados do site apaga tudo.') + '</p>' +
       (BOOTMS ? '<p class="small muted">Abertura: <b>' + sec1(BOOTMS) + '</b> nesta vez' + (bh.length > 1 ? ' · média das últimas ' + bh.length + ': ' + sec1(bavg) : '') + ' (' + BOOTDOCS + ' documentos carregados).</p>' : '') +
-      '<button class="btn danger" data-act="wipe">' + (confirmKey === 'wipe' ? 'Toque de novo para apagar tudo' : 'Apagar todos os cartões') + '</button></div>';
+      '<button class="btn danger" data-act="wipe">' + (confirmKey === 'wipe' ? 'Toque de novo para apagar tudo' : 'Apagar todos os cartões') + '</button></div>' +
+      '<p class="small muted" style="text-align:center">Versão ' + APPV + '</p>';
     return h;
   }
 
@@ -5648,7 +5667,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       var gid = ensureGroup(r.g), did = ensureDeck(gid, r.k), nums = hasCz(r.f) ? czNums(r.f) : [0], cg0 = null;
       nums.forEach(function (n) {
         var key = did + '\u0001' + r.f + '\u0001' + r.b + (n ? ' ##cz' + n : '');
-        if (seen.has(key)) { skipped++; return; }
+        var hasMed = !!(r.imf || r.imb || r.auf || r.aub);   // com imagem ou áudio, o mesmo texto pode ter mídia diferente: nunca pula
+        if (!hasMed && seen.has(key)) { skipped++; return; }
         seen.add(key);
         var c = { id: id++, f: r.f, b: r.b, x: r.x, k: did, hf: false, hb: false, st: null, src: r.src || '' }; cards.set(c.id, c); added.push(c); lastG = gid;
         if (n) { if (cg0 == null) cg0 = c.id; c.m = { cg: cg0, cz: n }; }
