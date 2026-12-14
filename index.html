@@ -2563,6 +2563,15 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
 
   /* ----- Revisão das questões ----- */
   function qMiss(e) { return (!e[2] || e[3] === 3) && e[5] !== 6; }   // errou ou acertou no chute (questão mal feita não conta)
+  function qTwo(e) { return !!e[2] && e[3] === 2 && e[5] !== 6; }       // acertou, mas ficou entre duas: vai para a IA, mas conta como acerto
+  function qToAI(e) { return qMiss(e) || qTwo(e); }
+  // '3 erros' / '3 erros e 2 entre duas' / '2 entre duas'
+  function qErrLabel(ns, tail) {
+    var t = 0; ns.forEach(function (n) { if (QA[n] && qTwo(QA[n])) t++; }); var m = ns.length - t, out = [];
+    if (m) out.push(m + ' ' + plural(m, 'erro', 'erros'));
+    if (t) out.push(t + ' entre duas');
+    return (out.join(' e ') || '0 erros') + (tail ? ' ' + (ns.length === 1 ? tail[0] : tail[1]) : '');
+  }
   function qDeck(q) { return q.k && deck(q.k) ? q.k : ''; }
   function qCap(due, q) {
     var k = qDeck(q); if (!k) return due;
@@ -2809,10 +2818,10 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function qAlt(q, i) { return LET.charAt(i) + ') ' + plain(q.a[i] || ''); }
   function qErrEntries(per) {
     var ns = [];
-    if (per === 'sess') ns = (QSS ? QSS.res : []).filter(function (n) { return QA[n] && qMiss(QA[n]); });
+    if (per === 'sess') ns = (QSS ? QSS.res : []).filter(function (n) { return QA[n] && qToAI(QA[n]); });
     else {
       var lim = per === '7d' ? Date.now() - 7 * 864e5 : 0;
-      QA.forEach(function (e, n) { if (e && qMiss(e) && e[1] >= lim && (per !== 'new' || !e[8])) ns.push(n); });
+      QA.forEach(function (e, n) { if (e && qToAI(e) && e[1] >= lim && (per !== 'new' || !e[8])) ns.push(n); });
     }
     var seen = new Map();
     ns.forEach(function (n) { var e = QA[n]; if (Q.has(e[0])) seen.set(e[0], n); });   // a resposta mais recente de cada questão
@@ -2831,7 +2840,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function qImgName(q) { return 'questao_' + q.id + '.jpg'; }
   function qErrText(ns, zip, oneDeck) {
     var h = 'Crie flashcards a partir dos meus erros em questões, listados abaixo, seguindo o meu prompt padrão de flashcards (mesmas regras de pergunta, resposta, negrito, Nota e Fonte).\n' +
-      'Para cada erro, foque no que eu precisava saber para acertar a questão, usando o motivo e o que eu escrevi. Crie de 1 a 2 cards por erro. Se dois erros testam o mesmo conceito, faça um card só. Se o erro foi só de leitura (li errado), crie card apenas se houver um dado que valha memorizar.\n' +
+      'Para cada erro, foque no que eu precisava saber para acertar a questão, usando o motivo e o que eu escrevi. Crie de 1 a 2 cards por erro.' +
+      (ns.some(function (n) { return qTwo(QA[n]); }) ? ' Os itens marcados ACERTEI, MAS FIQUEI ENTRE DUAS são acertos em que eu confundo duas alternativas: para eles, crie 1 card que mostre o detalhe que separa as duas (ex.: \'X vs Y: o que diferencia?\', ou o dado do caso que aponta para uma e não para a outra), e não um card só com a resposta certa.' : '') + ' Se dois erros testam o mesmo conceito, faça um card só. Se o erro foi só de leitura (li errado), crie card apenas se houver um dado que valha memorizar.\n' +
       'NÃO ENTREGAR A RESPOSTA: em card de caso clínico ou de imagem que pergunta o diagnóstico ou a hipótese, o prefixo da pergunta não pode ser o próprio diagnóstico. Use a síndrome ou categoria mais ampla (ex.: \'Abdome agudo: idoso com FA…\' e não \'Abdome agudo vascular: idoso com FA…\').\n\n' +
       'SEM CARDS REPETIDOS: no fim estão os cartões que já existem em cada baralho, com o id entre colchetes (ex.: [c123]). Antes de criar um card, confira essa lista. Se um cartão existente já cobre o que eu errei (eu só esqueci), NÃO crie outro: faça uma linha com Frente e Verso vazios e o id dele na coluna Reforcar (ex.: c123); o app traz esse cartão para a minha revisão de hoje. Se o existente cobre só em parte, crie o card novo apenas com o que falta.\n\n' +
       'POSIÇÃO: na coluna Depois_de, coloque o id do cartão existente depois do qual o novo deve ficar, seguindo a ordem lógica do baralho: definição, epidemiologia e fatores de risco, fisiopatologia, quadro clínico, diagnóstico, tratamento, complicações. Para pôr no começo do baralho, escreva inicio; se o baralho estiver vazio, deixe vazio. Vários cards novos seguidos depois do mesmo cartão: repita o mesmo id, já na ordem certa entre eles.\n\n' +
@@ -2841,7 +2851,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var decksUsed = [], noDeck = false, kw = new Map();
     ns.forEach(function (n, i) {
       var e = QA[n], q = Q.get(e[0]), k = qDeck(q), d = k ? deck(k) : null, g = d ? group(d.gid) : null;
-      h += '\n=== ERRO ' + (i + 1) + ' ===\n';
+      h += '\n=== ' + (qTwo(e) ? 'ACERTEI, MAS FIQUEI ENTRE DUAS' : 'ERRO') + ' ' + (i + 1) + ' ===\n';
       h += 'Fonte: ' + (q.src || '(sem fonte)') + (q.ar ? ' | Área: ' + q.ar : '') + (q.tm ? ' | Tema: ' + q.tm : '') + '\n';
       h += d ? 'Grupo: ' + g.name + ' | Baralho: ' + d.name + '\n' : 'Grupo/Baralho: sem baralho\n';
       if (d) {
@@ -2852,7 +2862,14 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       } else noDeck = true;
       h += 'Enunciado: ' + plain(q.e).replace(/\s*\n\s*/g, ' ') + (q.hi ? (zip ? ' [imagem da questão: img/' + qImgName(q) + ']' : ' [a questão tem imagem, que não vai neste texto]') : '') + '\n';
       h += 'Alternativas: ' + q.a.map(function (x, j) { return qAlt(q, j); }).join(' | ') + '\n';
-      h += 'Marquei: ' + (e[4] >= 0 ? qAlt(q, e[4]) : '-') + ' (certeza: ' + (QCERT[e[3]] || '-') + ')' + (e[2] ? ' → acertei no chute' : '') + '\n';
+      h += 'Marquei: ' + (e[4] >= 0 ? qAlt(q, e[4]) : '-') + ' (certeza: ' + (QCERT[e[3]] || '-') + ')' + (e[2] ? (qTwo(e) ? ' → acertei' : ' → acertei no chute') : '') + '\n';
+      if (qTwo(e)) {
+        // Com a tesoura, as que sobraram dizem entre quais ficou.
+        var left = []; q.a.forEach(function (x, j) { if (!((+e[9] || 0) & (1 << j))) left.push(j); });
+        h += left.length === 2 ? 'Fiquei entre: ' + left.map(function (j) { return qAlt(q, j); }).join(' e ') + '\n' : 'Fiquei entre a correta e outra (não marquei qual).\n';
+        var oth = left.length === 2 ? left.filter(function (j) { return j !== q.g; })[0] : -1;
+        if (oth >= 0 && q.ca && q.ca[oth]) h += 'Por que a outra está errada: ' + plain(q.ca[oth]) + '\n';
+      }
       h += 'Correta: ' + qAlt(q, q.g) + '\n';
       if (q.ca && e[4] >= 0 && e[4] !== q.g && q.ca[e[4]]) h += 'Por que a que marquei está errada: ' + plain(q.ca[e[4]]) + '\n';
       if (q.ca && q.ca[q.g]) h += 'Por que a correta está certa: ' + plain(q.ca[q.g]) + '\n';
@@ -3349,10 +3366,10 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         '<div class="row"><button class="btn primary sm" data-act="qboost" data-id="' + esc(w.k) + '" style="flex:1">Reforçar</button><button class="btn sm" data-act="qnoboost" data-id="' + esc(w.k) + '" style="flex:1">Agora não</button></div></div>';
     });
     var newNs = qErrEntries('new'), newErr = newNs.length, oldest = newErr ? Math.min.apply(null, newNs.map(function (n) { return QA[n][1]; })) : 0;
-    var late = newErr && oldest < dayStart(Date.now()), many = newErr >= 15;
-    if (late || many) h = h.replace('<div class="panel"><div class="qgrid">', '<div class="panel bk qwarn"><h2>Copie seus erros para a IA</h2><p class="small">' + newErr + ' ' + plural(newErr, 'erro ainda não copiado', 'erros ainda não copiados') + (late ? (function () { var dd = Math.round((dayStart(Date.now()) - dayStart(oldest)) / 864e5), w = dd <= 1 ? 'ontem' : dd + ' dias atrás'; return newErr === 1 ? ', de ' + w : ', o mais antigo de ' + w; })() : '') + '.</p>' +
+    var late = newErr && oldest < dayStart(Date.now()), many = newErr >= 15, newLab = qErrLabel(newNs, ['ainda não copiado', 'ainda não copiados']);
+    if (late || many) h = h.replace('<div class="panel"><div class="qgrid">', '<div class="panel bk qwarn"><h2>Copie seus erros para a IA</h2><p class="small">' + newLab + (late ? (function () { var dd = Math.round((dayStart(Date.now()) - dayStart(oldest)) / 864e5), w = dd <= 1 ? 'ontem' : dd + ' dias atrás'; return newErr === 1 ? ', de ' + w : ', o mais antigo de ' + w; })() : '') + '.</p>' +
       '<p class="small muted">Copiando no mesmo dia, em levas de até uns 20, a IA faz cards melhores e o erro ainda está fresco na sua cabeça.</p><button class="btn primary" data-act="qcopy" data-v="err">Copiar erros agora</button></div><div class="panel"><div class="qgrid">');
-    h += '<div class="panel"><h2>Erros para virar flashcard</h2><p class="small muted">' + (newErr ? newErr + ' ' + plural(newErr, 'erro ainda não copiado', 'erros ainda não copiados') : 'Nenhum erro novo desde a última cópia') + '. Copie com os motivos e cole na IA junto com o seu prompt de flashcards.</p>' +
+    h += '<div class="panel"><h2>Erros para virar flashcard</h2><p class="small muted">' + (newErr ? newLab : 'Nenhum erro novo desde a última cópia') + '. Copie com os motivos (os acertos em que você ficou entre duas vão junto) e cole na IA junto com o seu prompt de flashcards.</p>' +
       '<button class="btn' + (newErr ? ' primary' : '') + '" data-act="qcopy" data-v="err">Copiar erros e motivos</button>' +
       (function () {
         var A = qAiAll(); if (!A.length) return '';
@@ -3796,7 +3813,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         X.kind === 'ailow' ? '<p class="small muted">Tema ' + esc(X.per) + '. Já vai com os seus erros, os motivos e o seu prompt de questões. Importe o CSV em Questões › Importar: nas questões que você já tem, o app só troca os comentários; as parecidas entram no mesmo conjunto.</p>' :
         X.kind === 'warn' ? '<p class="small muted">Cole na mesma conversa em que a IA gerou as questões. Depois importe o CSV corrigido (as que já estiverem no app são puladas; apague antes as que quiser substituir).</p>' :
         X.kind === 'prompt' ? '<p class="small muted">' + (X.per === 'questoes' ? 'Já vai com a sua lista de temas no fim. Cole na IA e mande junto o PDF da prova e o gabarito.' : X.per === 'criar' ? 'Já vai com a sua lista de temas no fim. Cole na IA e mande o material de estudo (e provas antigas como modelo, se quiser). Importe o CSV em Questões › Importar.' : 'Cole na IA e mande junto o material (PDF, slides ou anotações). Importe o arquivo que ela devolver em Ajustes › Importar cartões.') + '</p>' :
-        X.kind === 'err' ? '<p class="small muted">' + nE + ' ' + plural(nE, 'erro', 'erros') + '. Cole na IA junto com o seu prompt de flashcards; o CSV que ela devolver já vem com Grupo e Baralho, é só importar em Importar.</p>' : '<p class="small muted">Cole na IA junto com o PDF da prova, o gabarito e o prompt de questões.</p>') +
+        X.kind === 'err' ? '<p class="small muted">' + qErrLabel(qErrSel(X)) + '. Cole na IA junto com o seu prompt de flashcards; o CSV que ela devolver já vem com Grupo e Baralho, é só importar em Importar.</p>' : '<p class="small muted">Cole na IA junto com o PDF da prova, o gabarito e o prompt de questões.</p>') +
         '<textarea id="qcopytxt" readonly style="min-height:200px;font-size:13px">' + esc(X.kind === 'err' && !nE ? '' : txt) + '</textarea>' +
         '<div class="row"><button class="btn primary" data-act="qcopydo" style="flex:1"' + (X.kind === 'err' && !nE ? ' disabled' : '') + '>Copiar</button><button class="btn" data-act="qsavetxt" style="flex:1"' + (X.kind === 'err' && !nE ? ' disabled' : '') + '>Salvar .txt</button></div>' +
         (function () {
@@ -4433,12 +4450,12 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       var qNow = Date.now(), qDue = [], qToday = 0, qT0 = dayStart(qNow);
       Q.forEach(function (q) { if (q.bad) return; var s1 = QS.get(q.id); if (s1 && s1.n && !s1.done && s1.step >= 0 && s1.due <= qNow) qDue.push(q); });
       QA.forEach(function (e) { if (e && e[1] >= qT0) qToday++; });
-      var qErr = qErrEntries('new').length;
+      var qErrNs = qErrEntries('new'), qErr = qErrNs.length;
       out += '<div class="panel qhome' + (qDue.length ? ' bk' : '') + '"><h2>Questões</h2>' +
         '<div class="counts"><div class="count"><span class="lab">Para revisar hoje</span><b' + (qDue.length ? ' style="color:var(--accent)"' : '') + '>' + qDue.length + '</b></div><div class="count"><span class="lab">Feitas hoje</span><b>' + qToday + '</b></div></div>' +
         (qDue.length ? '<button class="btn primary show" data-act="qhomerev">Revisar ' + qDue.length + ' ' + plural(qDue.length, 'questão', 'questões') + '</button>' : '<button class="btn show" data-act="nav" data-v="questions">Abrir questões</button>') +
         '<p class="small muted">' + (qDue.length ? qDue.length + ' para revisar hoje' : 'Nada para revisar hoje') + ' · ' + qToday + ' ' + plural(qToday, 'feita', 'feitas') + ' hoje</p>' +
-        (qErr ? '<div class="row between"><span class="small" style="color:var(--g2)">' + qErr + ' ' + plural(qErr, 'erro para copiar', 'erros para copiar') + ' para a IA</span><button class="btn sm" data-act="qcopy" data-v="err">Copiar</button></div>' : '') + '</div>';
+        (qErr ? '<div class="row between"><span class="small" style="color:var(--g2)">' + qErrLabel(qErrNs, ['para copiar', 'para copiar']) + ' para a IA</span><button class="btn sm" data-act="qcopy" data-v="err">Copiar</button></div>' : '') + '</div>';
     }
     var nFl = flagList().length;
     if (nFl) out += '<div class="panel"><h2>Marcados para conferir: ' + nFl + '</h2><p class="small muted">Cartões que você marcou no estudo para corrigir depois.</p>' +
@@ -5067,7 +5084,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '145 · 13/12';
+  var APPV = '146 · 14/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
