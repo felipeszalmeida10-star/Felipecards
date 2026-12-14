@@ -348,6 +348,9 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .06
 .subtg { background: none; border: 0; width: 26px; height: 40px; padding: 0; color: var(--muted); flex: none; margin-right: -6px; }
 .subtg .chv { display: inline-block; font-size: 20px; line-height: 1; transition: transform .25s ease; }
 .prow.open .subtg .chv { transform: rotate(90deg); }
+.subpick { max-height: 46vh; overflow-y: auto; margin: 4px -4px; padding: 0 4px; -webkit-overflow-scrolling: touch; }
+.subpick .ck { padding: 7px 0; }
+.subpick .sph { margin: 10px 0 2px; text-transform: uppercase; letter-spacing: .04em; font-size: 12px; }
 .sub { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .28s ease; }
 .sub.open { grid-template-rows: 1fr; }
 .subin { overflow: hidden; min-height: 0; }
@@ -1946,23 +1949,25 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function vDeck() {
     if (!ready) return loadingHtml();
     var d = deck(DK.id); if (!d) { view = 'home'; return vHome(); }
-    var list = deckCards(d.id), now = Date.now(), studied = 0, due = 0, g = group(d.gid), ms = masteryStats().get(d.id) || [0, 0, 0, 0, 0, 0];
-    list.forEach(function (c) { if (c.st) { studied++; if (c.st.due <= now) due++; } });
+    var list = deckCards(d.id), now = Date.now(), studied = 0, due = 0, g = group(d.gid), MS = masteryStats(), ms = [0, 0, 0, 0, 0, 0];
+    var pd = d.par ? deck(d.par) : null, ks = kidsOf(d.id), tot = 0;
+    // Com sub-baralhos, os números do topo somam este baralho e os de dentro.
+    withKids(d.id).forEach(function (id0) { addCounts(ms, MS.get(id0)); deckCards(id0).forEach(function (c) { tot++; if (c.st) { studied++; if (c.st.due <= now) due++; } }); });
     var mp = 0, mt = 0; for (var i = 0; i < 6; i++) { mt += ms[i]; if (i) mp += ms[i] * i; }
-    var pd = d.par ? deck(d.par) : null, ks = kidsOf(d.id);
     var out = '<div class="sbar">' + (pd ? '<button class="btn ghost" data-act="opendeck" data-id="' + esc(pd.id) + '">← ' + esc(pd.name) + '</button>' : '<button class="btn ghost" data-act="opengroup" data-id="' + esc(d.gid) + '">← ' + esc(g ? g.name : 'Grupo') + '</button>') + '<span></span><button class="btn ghost" data-act="deckmenu" data-id="' + esc(d.id) + '" aria-label="Opções do baralho">⋯</button></div>' +
       '<div><p class="small muted">' + esc(g ? g.name : '') + (pd ? ' › ' + esc(pd.name) : '') + '</p><h1>' + esc(d.name) + '</h1></div>' +
-      '<div class="panel"><div class="stats"><div><b>' + studied + '/' + list.length + '</b><span class="small muted">estudados</span></div><div><b' + (due ? ' style="color:var(--g2)"' : '') + '>' + due + '</b><span class="small muted">pendentes</span></div><div><b>' + pct1(mt ? mp / (5 * mt) * 100 : 0) + '%</b><span class="small muted">maestria</span></div></div>' +
+      '<div class="panel"><div class="stats"><div><b>' + studied + '/' + tot + '</b><span class="small muted">estudados</span></div><div><b' + (due ? ' style="color:var(--g2)"' : '') + '>' + due + '</b><span class="small muted">pendentes</span></div><div><b>' + pct1(mt ? mp / (5 * mt) * 100 : 0) + '%</b><span class="small muted">maestria</span></div></div>' +
       masteryRow(ms).replace('class="mrow"', 'class="mrow" style="padding:0"') +
       '<button class="btn primary show" data-act="studyd" data-id="' + esc(d.id) + '">Estudar</button>' +
-      '<label class="ck"><input type="checkbox" id="dk-in"' + (inStudy(d.id) ? ' checked' : '') + '><span>No seu estudo<br><span class="small muted">Entra no Estudar do início e do grupo.' + (ks.length ? ' Vale também para os sub-baralhos.' : '') + '</span></span></label></div>';
+      '<label class="ck"><input type="checkbox" id="dk-in"' + (withKids(d.id).every(inStudy) ? ' checked' : '') + ' data-ind="' + (ks.length && withKids(d.id).some(inStudy) && !withKids(d.id).every(inStudy) ? 1 : 0) + '"><span>No seu estudo<br><span class="small muted">Entra no Estudar do início e do grupo.' + (ks.length ? ' Vale também para os sub-baralhos.' : '') + '</span></span></label></div>';
     if (!pd) {
       var st2 = deckStats();
       out += '<div class="row between"><h2>Sub-baralhos' + (ks.length ? ' (' + ks.length + ')' : '') + '</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="newsub" data-id="' + esc(d.id) + '">+ Novo</button><button class="btn sm" data-act="subpick" data-id="' + esc(d.id) + '">Mover para cá</button></div></div>' +
-        (ks.length ? '<div class="panel" style="padding:4px 0">' + ks.map(function (k0, i) { var x = st2.get(k0.id); return '<div class="drow"' + (i ? '' : ' style="border-top:0"') + '><button class="nm" data-act="opendeck" data-id="' + esc(k0.id) + '"><span style="display:block;overflow:hidden;text-overflow:ellipsis">' + esc(k0.name) + '</span><span class="small muted" style="font-weight:400">' + (x.t - x.n) + '/' + x.t + ' estudados</span></button>' + chips(0, x.d) + '</div>'; }).join('') + '</div>' :
+        (ks.length ? '<div class="panel" style="padding:4px 0">' + ks.map(function (k0, i) { var x = st2.get(k0.id); return '<div class="drow"' + (i ? '' : ' style="border-top:0"') + '><input type="checkbox" class="dsel" data-id="' + esc(k0.id) + '"' + (inStudy(k0.id) ? ' checked' : '') + ' aria-label="Incluir ' + esc(k0.name) + ' no estudo"><button class="nm" data-act="opendeck" data-id="' + esc(k0.id) + '"><span style="display:block;overflow:hidden;text-overflow:ellipsis">' + esc(k0.name) + '</span><span class="small muted" style="font-weight:400">' + (x.t - x.n) + '/' + x.t + ' estudados</span></button>' + chips(0, x.d) + '</div>'; }).join('') + '</div>' :
           '<p class="small muted">Crie sub-baralhos aqui ou mova outros baralhos deste grupo para dentro deste (ex.: Diabetes › Tratamento, Complicações). O Estudar deste baralho inclui os de dentro.</p>');
     }
     out += '<div class="row between"><h2>Cartões (' + list.length + ')</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="addtype" data-id="' + esc(d.id) + '">+ Cartão</button>' + (list.length ? '<button class="btn sm" data-act="deckbrowse" data-v="0">Ver cartões</button>' : '') + '</div></div>';
+    if (!list.length && ks.length) return out.replace(/<div class="row between"><h2>Cartões \(0\)<\/h2>/, '<div class="row between"><h2 class="small muted" style="font-weight:500">Cartões do próprio ' + esc(d.name) + ' (0)</h2>');
     if (!list.length) return out + '<div class="panel empty"><h2>Adicionar cartões</h2><p class="muted small">Este baralho ainda está vazio.</p><div class="row wrap" style="justify-content:center"><button class="btn primary" data-act="addtype" data-id="' + esc(d.id) + '">Digitar um cartão</button><button class="btn" data-act="addimport" data-id="' + esc(d.id) + '">Importar CSV ou .zip</button></div></div>';
     if (list.length > 5) out += '<input type="search" id="dq" class="sq" placeholder="Buscar neste baralho" value="' + esc(DK.q || '') + '" autocomplete="off">';
     return out + '<div id="dklist">' + deckListHtml(d) + '</div>';
@@ -5267,7 +5272,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '152 · 14/12';
+  var APPV = '153 · 14/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
@@ -5474,10 +5479,15 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (editing2 && editing2.t === 'subpick') {
       var pd = deck(editing2.id); if (!pd) { editing2 = null; return ''; }
       var cand = decksOf(pd.gid).filter(function (d) { return d.id !== pd.id && !kidsOf(d.id).length; });
+      // Primeiro os que já estão dentro, depois os que parecem do mesmo assunto (palavra do nome em comum), depois o resto.
+      var words = norm(pd.name).split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 4; });
+      var rank = function (d) { if (d.par === pd.id) return 0; var n0 = norm(d.name); return words.some(function (w) { return n0.indexOf(w) >= 0 || n0.indexOf(w.slice(0, 5)) >= 0; }) ? 1 : 2; };
+      cand.sort(function (a, b) { return rank(a) - rank(b) || a.name.localeCompare(b.name); });
       return '<div class="modal" id="mbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Sub-baralhos">' +
         '<div class="row between"><h2>Dentro de ' + esc(pd.name) + '</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
         '<p class="small muted">Marque os baralhos que vão para dentro deste. Não muda nada no estudo, nos cartões nem nas questões ligadas a cada um.' + (decksOf(pd.gid).length - 1 > cand.length ? ' Baralhos que já têm sub-baralhos não aparecem aqui.' : '') + '</p>' +
-        (cand.length ? '<div class="subpick">' + cand.map(function (d) { var other = d.par && d.par !== pd.id && deck(d.par); return '<label class="ck"><input type="checkbox" data-id="' + esc(d.id) + '"' + (d.par === pd.id ? ' checked' : '') + '><span>' + esc(d.name) + (other ? '<br><span class="small muted">hoje dentro de ' + esc(deck(d.par).name) + '</span>' : '') + '</span></label>'; }).join('') + '</div>' : '<p class="small">Não há outros baralhos neste grupo.</p>') +
+        (cand.length > 8 ? '<input type="search" id="spq" class="sq" placeholder="Buscar baralho" autocomplete="off">' : '') +
+        (cand.length ? '<div class="subpick">' + cand.map(function (d, i) { var other = d.par && d.par !== pd.id && deck(d.par); return (i && rank(d) !== rank(cand[i - 1]) ? '<p class="small muted sph">' + (rank(d) === 1 ? 'Parecem do mesmo assunto' : 'Outros do grupo') + '</p>' : (!i && rank(d) === 1 ? '<p class="small muted sph">Parecem do mesmo assunto</p>' : '')) + '<label class="ck" data-n="' + esc(norm(d.name)) + '"><input type="checkbox" data-id="' + esc(d.id) + '"' + (d.par === pd.id ? ' checked' : '') + '><span>' + esc(d.name) + (other ? '<br><span class="small muted">hoje dentro de ' + esc(deck(d.par).name) + '</span>' : '') + '</span></label>'; }).join('') + '</div>' : '<p class="small">Não há outros baralhos neste grupo.</p>') +
         '<button class="btn primary" data-act="subpicksave">Salvar</button></div></div>';
     }
     if (editing2) {
@@ -6266,6 +6276,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     else if (t.id === 'imp-dn') { IMP.dNew = t.value; document.getElementById('imppv').innerHTML = previewHtml(); }
 
     else if (t.id === 'imp-src') { IMP.src = t.value; }
+    else if (t.id === 'spq') { var q9 = norm(t.value); Array.prototype.forEach.call(document.querySelectorAll('.subpick label'), function (l) { l.style.display = !q9 || l.getAttribute('data-n').indexOf(q9) >= 0 ? '' : 'none'; }); Array.prototype.forEach.call(document.querySelectorAll('.subpick .sph'), function (h) { h.style.display = q9 ? 'none' : ''; }); }
     else if (t.id === 'gq') { GP.q = t.value; var gb = document.getElementById('gpbody'), g1 = group(GP.id); if (gb && g1) { gb.innerHTML = groupBody(g1); Array.prototype.forEach.call(gb.querySelectorAll('input[data-ind="1"]'), function (el) { el.indeterminate = true; }); } }
     else if (t.id === 'dq') { DK.q = t.value; DK.n = 100; var dl = document.getElementById('dklist'), d1 = deck(DK.id); if (dl && d1) dl.innerHTML = deckListHtml(d1); }
     else if (t.id === 'sr-q') { SR.q = t.value; var rr = document.getElementById('srres'); if (rr) rr.innerHTML = searchRes(); }
