@@ -341,7 +341,23 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .06
 .drow .nm { font-weight: 400; }
 .cnt { display: flex; gap: 4px; flex: none; }
 .mrow { display: flex; align-items: center; gap: 10px; padding: 0 12px 10px 16px; min-width: 0; }
-.mrow.deck { padding-left: 22px; }
+.mrow.deck { padding-left: 22px; padding-bottom: 8px; }
+.mrow.deck .mbar { height: 5px; }
+.drow .nm { padding: 9px 2px; }
+.drow.prow .nm { font-weight: 600; }
+.subtg { background: none; border: 0; width: 26px; height: 40px; padding: 0; color: var(--muted); flex: none; margin-right: -6px; }
+.subtg .chv { display: inline-block; font-size: 20px; line-height: 1; transition: transform .25s ease; }
+.prow.open .subtg .chv { transform: rotate(90deg); }
+.sub { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .28s ease; }
+.sub.open { grid-template-rows: 1fr; }
+.subin { overflow: hidden; min-height: 0; }
+.sub .drow, .sub .mrow { transition: opacity .25s ease; opacity: 0; }
+.sub.open .drow, .sub.open .mrow { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .sub, .subtg .chv, .sub .drow, .sub .mrow { transition: none; } }
+.drow > .btn.sm { white-space: nowrap; }
+.drow.asd { padding-left: 34px; }
+.mrow.asd { padding-left: 42px; }
+
 .mrow b { font-size: 12px; font-weight: 500; flex: none; min-width: 48px; text-align: right; color: var(--fg); }
 .mbar { flex: 1; display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--line); min-width: 0; }
 .mbar i { display: block; height: 100%; min-width: 2px; }
@@ -825,7 +841,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     ret: 0.9, newPerDay: 20, maxInt: 365, fuzz: true, autoOpt: true,
     init: [3, 1440, 10080, 43200, 86400], w: null, lastOptCount: 0, lastOpt: null,
     groups: [{ id: 'g0', name: 'Geral' }], decks: [{ id: 'd0', gid: 'g0', name: 'Geral' }],
-    day: '', newDone: 0, newBy: {}, revDone: 0, bonus: 0, roundSize: 10, lastBackup: 0, exams: [], studySel: null, order: 'prog', theme: '', numList: true, noNew: '', leechOk: {}, qBoost: [], qNo: {}, qMap: {}, qShuf: true, qTimer: true, qAiHi: 85, qAiLo: 60, qMock: null, qMocks: []
+    day: '', newDone: 0, newBy: {}, revDone: 0, bonus: 0, roundSize: 10, lastBackup: 0, exams: [], studySel: null, order: 'prog', theme: '', numList: true, noNew: '', leechOk: {}, qBoost: [], qNo: {}, qMap: {}, qShuf: true, qTimer: true, qAiHi: 85, qAiLo: 60, qSel: null, qResume: null, qMock: null, qMocks: []
   };
   var settings = clone(DEF);
   var cards = new Map(), stt = new Map();
@@ -876,6 +892,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     settings.groups.forEach(function (g) { GM.set(g.id, g); });
     settings.decks.forEach(function (d) { DM.set(d.id, d); });
   }
+  var DECKMIG = false;
   function normSettings(s) {
     s.ret = clamp(+s.ret || 0.9, 0.7, 0.99);
     s.newPerDay = clamp(Math.round(+s.newPerDay || 0), 0, 500);
@@ -887,6 +904,17 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (!Array.isArray(s.groups) || !s.groups.length) s.groups = clone(DEF.groups);
     if (!Array.isArray(s.decks) || !s.decks.length) s.decks = clone(DEF.decks);
     var gids = {}; s.groups.forEach(function (g) { gids[g.id] = 1; });
+    // v150–151 usavam 'assunto' como texto: vira um baralho de cima com os outros dentro.
+    if (s.decks.some(function (d) { return d.as; })) {
+      s.decks.slice().forEach(function (d) {
+        if (!d.as) return; var a = String(d.as).trim(); delete d.as; if (!a) return;
+        var p = s.decks.find(function (x) { return x.gid === d.gid && x.id !== d.id && !x.as && !x.par && norm(x.name) === norm(a); });
+        if (!p) { p = { id: nextId('d', s.decks), gid: d.gid, name: a }; s.decks.push(p); if (Array.isArray(s.studySel)) s.studySel.push(p.id); }
+        if (p.id !== d.id) d.par = p.id;
+      });
+      DECKMIG = true;
+    }
+    s.decks.forEach(function (d) { if (d.par && !s.decks.some(function (x) { return x.id === d.par && x.gid === d.gid && !x.par; })) delete d.par; });
     if (!gids.g0 && s.decks.some(function (d) { return d.gid === 'g0' || !gids[d.gid]; })) { s.groups.unshift({ id: 'g0', name: 'Geral' }); gids.g0 = 1; }
     s.decks.forEach(function (d) { if (!gids[d.gid]) d.gid = s.groups[0].id; });
     if (!Array.isArray(s.w) || s.w.length !== 34 || s.w.some(function (x) { return !isFinite(x); })) s.w = null;
@@ -923,7 +951,11 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function group(id) { return GM.get(id) || null; }
   function deck(id) { return DM.get(id) || null; }
   function dk(c) { return DM.has(c.k) ? c.k : settings.decks.length ? settings.decks[0].id : c.k; }
-  function deckPath(id) { var d = deck(id); if (!d) return ''; var g = group(d.gid); return (g ? g.name + ' › ' : '') + d.name; }
+  function kidsOf(id) { return settings.decks.filter(function (d) { return d.par === id; }); }
+  function withKids(id) { return [id].concat(kidsOf(id).map(function (d) { return d.id; })); }
+  // Baralhos que podem receber sub-baralhos: os do grupo que não estão dentro de outro.
+  function topDecks(gid, except) { return decksOf(gid).filter(function (d) { return d.id !== except && !(d.par && deck(d.par)); }); }
+  function deckPath(id) { var d = deck(id); if (!d) return ''; var g = group(d.gid); var pd = d.par ? deck(d.par) : null; return (g ? g.name + ' › ' : '') + (pd ? pd.name + ' › ' : '') + d.name; }
   function decksOf(gid) { return settings.decks.filter(function (d) { return d.gid === gid; }); }
   function nextId(prefix, arr) { var m = -1; arr.forEach(function (x) { var n = parseInt(String(x.id).slice(1), 10); if (n > m) m = n; }); return prefix + (m + 1); }
   // Nunca reaproveita o número de um cartão apagado que tenha histórico ou estado (senão o novo herdaria os dois).
@@ -1917,12 +1949,19 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var list = deckCards(d.id), now = Date.now(), studied = 0, due = 0, g = group(d.gid), ms = masteryStats().get(d.id) || [0, 0, 0, 0, 0, 0];
     list.forEach(function (c) { if (c.st) { studied++; if (c.st.due <= now) due++; } });
     var mp = 0, mt = 0; for (var i = 0; i < 6; i++) { mt += ms[i]; if (i) mp += ms[i] * i; }
-    var out = '<div class="sbar"><button class="btn ghost" data-act="opengroup" data-id="' + esc(d.gid) + '">← ' + esc(g ? g.name : 'Grupo') + '</button><span></span><button class="btn ghost" data-act="deckmenu" data-id="' + esc(d.id) + '" aria-label="Opções do baralho">⋯</button></div>' +
-      '<div><p class="small muted">' + esc(g ? g.name : '') + '</p><h1>' + esc(d.name) + '</h1></div>' +
+    var pd = d.par ? deck(d.par) : null, ks = kidsOf(d.id);
+    var out = '<div class="sbar">' + (pd ? '<button class="btn ghost" data-act="opendeck" data-id="' + esc(pd.id) + '">← ' + esc(pd.name) + '</button>' : '<button class="btn ghost" data-act="opengroup" data-id="' + esc(d.gid) + '">← ' + esc(g ? g.name : 'Grupo') + '</button>') + '<span></span><button class="btn ghost" data-act="deckmenu" data-id="' + esc(d.id) + '" aria-label="Opções do baralho">⋯</button></div>' +
+      '<div><p class="small muted">' + esc(g ? g.name : '') + (pd ? ' › ' + esc(pd.name) : '') + '</p><h1>' + esc(d.name) + '</h1></div>' +
       '<div class="panel"><div class="stats"><div><b>' + studied + '/' + list.length + '</b><span class="small muted">estudados</span></div><div><b' + (due ? ' style="color:var(--g2)"' : '') + '>' + due + '</b><span class="small muted">pendentes</span></div><div><b>' + pct1(mt ? mp / (5 * mt) * 100 : 0) + '%</b><span class="small muted">maestria</span></div></div>' +
       masteryRow(ms).replace('class="mrow"', 'class="mrow" style="padding:0"') +
       '<button class="btn primary show" data-act="studyd" data-id="' + esc(d.id) + '">Estudar</button>' +
-      '<label class="ck"><input type="checkbox" id="dk-in"' + (inStudy(d.id) ? ' checked' : '') + '><span>No seu estudo<br><span class="small muted">Entra no Estudar do início e do grupo.</span></span></label></div>';
+      '<label class="ck"><input type="checkbox" id="dk-in"' + (inStudy(d.id) ? ' checked' : '') + '><span>No seu estudo<br><span class="small muted">Entra no Estudar do início e do grupo.' + (ks.length ? ' Vale também para os sub-baralhos.' : '') + '</span></span></label></div>';
+    if (!pd) {
+      var st2 = deckStats();
+      out += '<div class="row between"><h2>Sub-baralhos' + (ks.length ? ' (' + ks.length + ')' : '') + '</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="newsub" data-id="' + esc(d.id) + '">+ Novo</button><button class="btn sm" data-act="subpick" data-id="' + esc(d.id) + '">Mover para cá</button></div></div>' +
+        (ks.length ? '<div class="panel" style="padding:4px 0">' + ks.map(function (k0, i) { var x = st2.get(k0.id); return '<div class="drow"' + (i ? '' : ' style="border-top:0"') + '><button class="nm" data-act="opendeck" data-id="' + esc(k0.id) + '"><span style="display:block;overflow:hidden;text-overflow:ellipsis">' + esc(k0.name) + '</span><span class="small muted" style="font-weight:400">' + (x.t - x.n) + '/' + x.t + ' estudados</span></button>' + chips(0, x.d) + '</div>'; }).join('') + '</div>' :
+          '<p class="small muted">Crie sub-baralhos aqui ou mova outros baralhos deste grupo para dentro deste (ex.: Diabetes › Tratamento, Complicações). O Estudar deste baralho inclui os de dentro.</p>');
+    }
     out += '<div class="row between"><h2>Cartões (' + list.length + ')</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="addtype" data-id="' + esc(d.id) + '">+ Cartão</button>' + (list.length ? '<button class="btn sm" data-act="deckbrowse" data-v="0">Ver cartões</button>' : '') + '</div></div>';
     if (!list.length) return out + '<div class="panel empty"><h2>Adicionar cartões</h2><p class="muted small">Este baralho ainda está vazio.</p><div class="row wrap" style="justify-content:center"><button class="btn primary" data-act="addtype" data-id="' + esc(d.id) + '">Digitar um cartão</button><button class="btn" data-act="addimport" data-id="' + esc(d.id) + '">Importar CSV ou .zip</button></div></div>';
     if (list.length > 5) out += '<input type="search" id="dq" class="sq" placeholder="Buscar neste baralho" value="' + esc(DK.q || '') + '" autocomplete="off">';
@@ -2734,9 +2773,14 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function qPrep() {
     var q = Q.get(QSS.ids[QSS.i]);
     QSS.pick = -1; QSS.shown = false; QSS.ai = -1; QSS.undo = null; QSS.cut = {}; QSS.cutEver = {}; QSS.cutNote = false; QSS.t0 = Date.now(); QSS.perm = q ? qPerm(q) : []; QSS.end = false;
-    if (QSS.review && q) {   // revisão do modo prova: já respondida, mostra direto o resultado
+    if (q && QSS.aiMap && QSS.aiMap[q.id] != null) {   // já respondida (revisão do modo prova, ou voltou numa sessão): mostra o resultado e deixa mudar o motivo
       var ai = QSS.aiMap[q.id]; if (ai != null && QA[ai]) { QSS.ai = +ai; QSS.shown = true; QSS.pick = QA[ai][4]; if (QSS.perms && QSS.perms[q.id]) QSS.perm = QSS.perms[q.id]; }
     }
+  }
+  function qPrev() {
+    qSaveNote(); var j = QSS.i - 1;
+    while (j >= 0 && !Q.has(QSS.ids[j])) j--;
+    if (j < 0) return; QSS.i = j; QSS.end = false; qPrep(); render(); window.scrollTo(0, 0);
   }
   function qNext() {
     qSaveNote();
@@ -3395,7 +3439,24 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<div class="qbar"><i style="width:' + p + '%"></i></div>' + (sub ? '<div class="small muted">' + sub + '</div>' : '') + '</div>';
   }
   function qOpts(vals, cur, all) { return '<option value="">' + all + '</option>' + vals.map(function (v) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join(''); }
+  // A seleção de áreas, temas, provas e baralhos fica salva (sincroniza com os outros aparelhos): é só desmarcar o que não quer.
+  var QSELJ = '';
+  function qSelRestore() {
+    if (QV._r || !Q.size) return; QV._r = true;
+    var o = settings.qSel; if (!o || typeof o !== 'object') { QSELJ = qSelJson(); return; }
+    var ars = new Set(), tms = new Set(), pvs = new Set(qProvas().map(function (x) { return x.k; }));
+    Q.forEach(function (q) { ars.add(q.ar || 'Sem área'); tms.add(q.tm || 'Sem tema'); });
+    var keep = function (a, set) { return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string' && (!set || set.has(x)); }) : []; };
+    QV.area = keep(o.a, ars); QV.tm = keep(o.t, tms); QV.prova = keep(o.p, pvs); QV.scope = keep(o.s).filter(function (d) { return !!deck(d); });
+    QSELJ = qSelJson();
+  }
+  function qSelJson() { return JSON.stringify({ a: QV.area, t: QV.tm, p: QV.prova, s: QV.scope }); }
+  function qSelSave() {
+    if (!QV._r) return; var j = qSelJson(); if (j === QSELJ) return; QSELJ = j;
+    clearTimeout(qSelSave.t); qSelSave.t = setTimeout(function () { settings.qSel = JSON.parse(QSELJ); pSettings(['qSel']); }, 600);
+  }
   function vQuestions() {
+    qSelRestore(); qSelSave();
     var h = '<div class="row between"><h1>Questões</h1>' + statusChip() + '</div>';
     if (!Q.size) {
       return h + '<div class="panel empty"><h2>Nenhuma questão ainda</h2><p class="small muted">Use o prompt de questões: mande o PDF da prova, o gabarito e a sua lista de temas (botão abaixo) para a IA, e importe o arquivo que ela devolver.</p>' +
@@ -3423,6 +3484,10 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         : '<p class="small muted">Nenhuma prova importada ainda.</p>';
     }
     h += '</div>';
+    if (settings.qResume && settings.qResume.ids) { var rq = settings.qResume, rqN = rq.ids.filter(function (id) { return Q.has(id); }).length, rqD = Object.keys(rq.aiMap || {}).length;
+      h = h.replace('<div class="panel"><div class="qgrid">', '<div class="panel bk"><h2>Sessão pela metade</h2><p class="small">' + rqD + ' de ' + rqN + ' respondidas · guardada em ' + new Date(rq.at).toLocaleDateString('pt-BR') + '</p>' +
+        '<div class="row"><button class="btn primary sm" data-act="qresume" style="flex:1">Continuar</button><button class="btn sm" data-act="qresdrop" style="flex:1">' + (confirmKey === 'qresdrop' ? 'Toque de novo: descartar' : 'Descartar') + '</button></div></div><div class="panel"><div class="qgrid">');
+    }
     if (settings.qMock) { var mk = settings.qMock, nA = Object.keys(mk.ans).length;
       h = h.replace('<div class="panel"><div class="qgrid">', '<div class="panel bk"><h2>Prova em andamento</h2><p class="small">' + esc(mk.name) + ' · ' + nA + ' de ' + mk.ids.length + ' respondidas · ' + fmtClock(qmLeft(mk)) + ' restantes' + (mk.pause ? ' (pausada)' : '') + '</p>' +
         '<div class="row"><button class="btn primary sm" data-act="nav" data-v="qmockrun" style="flex:1">Continuar</button><button class="btn sm" data-act="qmdiscard" style="flex:1">' + (confirmKey === 'qmdiscard' ? 'Toque de novo: descartar' : 'Descartar') + '</button></div></div><div class="panel"><div class="qgrid">');
@@ -3669,13 +3734,14 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
             ds.map(function (d) { var nn = reinfCards([d]).length; return '<button class="btn' + (ds.length === 1 ? ' primary' : '') + '" data-act="qreinf" data-id="' + esc(d) + '">' + esc(deck(d).name) + ' · ' + dm[d] + ' ' + plural(dm[d], 'erro', 'erros') + ' · ' + nn + ' cards</button>'; }).join('') + '</div>';
         })() +
         qAiPanel(Array.from(new Set(QSS.res.map(function (n) { var e = QA[n], q = e ? Q.get(e[0]) : null; return qIsAI(q) ? qAiTm(q) : ''; }).filter(Boolean)))) +
+        (QSS.review ? '' : '<button class="btn ghost" data-act="qprev">‹ Rever as respondidas (mudar motivo ou anotação)</button>') +
         '<button class="btn" data-act="qexit">Voltar às questões</button>';
     }
     while (QSS.i < QSS.ids.length && !Q.has(QSS.ids[QSS.i])) { QSS.i++; if (QSS.i < QSS.ids.length) qPrep(); }
     if (QSS.i >= QSS.ids.length) { QSS.end = true; return vQSolve(); }
     var q = Q.get(QSS.ids[QSS.i]);
     var sh = QSS.shown, e = sh ? QA[QSS.ai] : null;
-    var h = '<div class="sbar"><button class="btn ghost" data-act="qexit">← Sair</button><span class="mono small muted">' + (settings.qTimer !== false ? '<span id="qclock">' + qClockText() + '</span> · ' : '') + (QSS.i + 1) + ' / ' + QSS.ids.length + '</span></div>';
+    var h = '<div class="sbar"><button class="btn ghost" data-act="qexit">← Sair</button>' + (QSS.i > 0 ? '<button class="btn ghost sm" data-act="qprev">‹ Anterior</button>' : '') + '<span class="mono small muted">' + (settings.qTimer !== false ? '<span id="qclock">' + qClockText() + '</span> · ' : '') + (QSS.i + 1) + ' / ' + QSS.ids.length + '</span></div>';
     h += '<article class="card qcard">' + qCardHead(q) + '<button class="linkbtn qwtb' + (q.wt ? ' on' : '') + '" data-act="qwt" data-id="' + q.id + '">' + (q.wt ? '⚑ Marcada: tema errado (toque para desmarcar)' : 'Tema errado?') + '</button><div class="qe">' + fmt(q.e) + '</div>' + (q.hi ? imgTag('q' + q.id) : '') + '<div class="qalts">';
     QSS.perm.forEach(function (i) {
       var cls = 'qalt';
@@ -4147,7 +4213,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         var cv = +v, ce = QSS.cutEver || {}, cmask = 0; Object.keys(ce).forEach(function (k) { cmask |= 1 << +k; });
         QSS.cutNote = !!(ce[q.g] && QSS.pick === q.g && cv === 1); if (QSS.cutNote) cv = 2;
         QSS.ai = qAnswer(q, QSS.pick, cv, (Date.now() - QSS.t0) / 1000); if (cmask && QA[QSS.ai]) { QA[QSS.ai][9] = cmask; pQA([QSS.ai]); }
-        QSS.res.push(QSS.ai); QSS.shown = true; render();
+        QSS.res.push(QSS.ai); QSS.shown = true; QSS.aiMap = QSS.aiMap || {}; QSS.aiMap[q.id] = QSS.ai; QSS.perms = QSS.perms || {}; QSS.perms[q.id] = QSS.perm; render();
         requestAnimationFrame(function () {
           var r = document.querySelector('.qres'); if (!r) return; var bt = r.getBoundingClientRect().top;
           if (bt > innerHeight - 200) window.scrollTo(0, window.scrollY + bt - innerHeight / 2);
@@ -4160,15 +4226,36 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
           render();
         } return true;
       case 'qnext': qNext(); return true;
+      case 'qprev': if (QSS) { if (QSS.end) { QSS.i = QSS.ids.length; } qPrev(); } return true;
       case 'qundoans':
         if (!QSS || !QSS.shown || !QSS.undo || QSS.review) return true;
         var ue = QA[QSS.ai], uid = QSS.undo.id;
         if (ue && ue[5] === 6) { var uq = Q.get(uid); if (uq && uq.bad) qSetBad(uq, false, null); }
         delete QA[QSS.ai]; pQA([QSS.ai]);
         if (QSS.undo.prev) QS.set(uid, QSS.undo.prev); else QS.delete(uid); pQS([uid]);
-        QSS.res.pop(); QSS.shown = false; QSS.ai = -1; QSS.undo = null; QSS.t0 = Date.now() - (ue ? (+ue[7] || 0) * 1000 : 0);
+        QSS.res.pop(); if (QSS.aiMap) delete QSS.aiMap[uid]; QSS.shown = false; QSS.ai = -1; QSS.undo = null; QSS.t0 = Date.now() - (ue ? (+ue[7] || 0) * 1000 : 0);
         render(); toast('Resposta desfeita: escolha de novo'); return true;
-      case 'qexit': qSaveNote(); var rv = QSS && QSS.review; QSS = null; if (rv) { QMK.res = rv; go('qmockres'); } else go('questions'); return true;
+      case 'qexit':
+        qSaveNote();
+        // Saindo no meio de uma sessão comum: pergunta se finaliza (resultado na hora) ou guarda para continuar depois.
+        if (QSS && !QSS.review && !QSS.end && QSS.res.length && QSS.res.length < QSS.ids.length && v !== 'go') { editing2 = { t: 'qexitask' }; render(); return true; }
+        var rv = QSS && QSS.review; QSS = null; editing2 = null; if (rv) { QMK.res = rv; go('qmockres'); } else go('questions'); return true;
+      case 'qfinish': if (QSS) { qSaveNote(); editing2 = null; QSS.end = true; render(); window.scrollTo(0, 0); } return true;
+      case 'qpause': if (QSS) {
+          qSaveNote();
+          settings.qResume = { kind: QSS.kind, ids: QSS.ids, res: QSS.res, aiMap: QSS.aiMap || {}, perms: QSS.perms || {}, at: Date.now() };
+          pSettings(['qResume']); QSS = null; editing2 = null; go('questions'); toast('Guardada: continue quando quiser em Questões');
+        } return true;
+      case 'qresume': (function () {
+          var r = settings.qResume; if (!r) return;
+          var ids = r.ids.filter(function (id) { return Q.has(id); }), am = r.aiMap || {}, i = 0;
+          while (i < ids.length && am[ids[i]] != null) i++;
+          QSS = { kind: r.kind, ids: ids, i: Math.min(i, Math.max(0, ids.length - 1)), res: (r.res || []).filter(function (n) { return !!QA[n]; }), tS: Date.now(), aiMap: am, perms: r.perms || {} };
+          settings.qResume = null; pSettings(['qResume']); confirmKey = '';
+          if (i >= ids.length) { QSS.i = ids.length; QSS.end = true; } else qPrep();
+          view = 'qsolve'; render(); window.scrollTo(0, 0);
+        })(); return true;
+      case 'qresdrop': if (confirmKey !== 'qresdrop') { confirmKey = 'qresdrop'; render(); return true; } confirmKey = ''; settings.qResume = null; pSettings(['qResume']); render(); toast('Sessão descartada (as respostas dadas continuam valendo)'); return true;
       case 'qback': confirmKey = ''; go('questions'); return true;
       case 'qcopy': qCopyOpen(v, id || 'new'); return true;
       case 'qwt': (function () { var q = Q.get(+id); if (!q) return; q.wt = !q.wt; pQ([q.id]); toast(q.wt ? 'Marcada: ajeite em Questões › tema errado' : 'Desmarcada'); render(); })(); return true;
@@ -4419,13 +4506,28 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var ds = decksOf(g.id), st = deckStats(), ms = masteryStats(), left = newBudget(), out = '';
     out += '<section class="grp">';
     if (!ds.length) out += '<div class="empty"><p class="muted small">Nenhum baralho neste grupo ainda.</p><button class="btn primary" data-act="newdeck" data-id="' + esc(g.id) + '">+ Criar o primeiro baralho</button></div>';
-    ds.forEach(function (d, k) {
+    var deckRow = function (d, first, inner) {
       var x = st.get(d.id), on = inStudy(d.id);
-      out += '<div class="drow"' + (k ? '' : ' style="border-top:0"') + '><input type="checkbox" class="dsel" data-id="' + esc(d.id) + '"' + (on ? ' checked' : '') + ' aria-label="Incluir ' + esc(d.name) + ' no estudo">' +
+      return '<div class="drow' + (inner ? ' asd' : '') + '"' + (first ? ' style="border-top:0"' : '') + '><input type="checkbox" class="dsel" data-id="' + esc(d.id) + '"' + (on ? ' checked' : '') + ' aria-label="Incluir ' + esc(d.name) + ' no estudo">' +
         '<button class="nm" data-act="opendeck" data-id="' + esc(d.id) + '"><span style="display:block;overflow:hidden;text-overflow:ellipsis">' + esc(d.name) + '</span><span class="small muted" style="font-weight:400">' + (x.t - x.n) + '/' + x.t + ' estudados</span></button>' +
-        chips(on ? Math.min(x.n, left) : 0, x.d) + '</div>' + masteryRow(ms.get(d.id)).replace('class="mrow"', 'class="mrow deck"');
+        chips(on ? Math.min(x.n, left) : 0, x.d) + '</div>' + masteryRow(ms.get(d.id)).replace('class="mrow"', 'class="mrow deck' + (inner ? ' asd' : '') + '"');
+    };
+    // Sub-baralhos: um baralho pode ter outros dentro (ex.: Diabetes › DM2, Tratamento, Complicações). Fechado, mostra os totais somados.
+    var GO = GP.open || (GP.open = {}), inG = {}; ds.forEach(function (d) { inG[d.id] = 1; });
+    var tops = ds.filter(function (d) { return !d.par || !inG[d.par]; });
+    tops.forEach(function (d, k) {
+      var ks = ds.filter(function (x) { return x.par === d.id; });
+      if (!ks.length) { out += deckRow(d, !k, false); return; }
+      var all = [d].concat(ks), agg = [0, 0, 0, 0, 0, 0], tN = 0, tT = 0, nN = 0, nD = 0, nOn = 0;
+      all.forEach(function (x0) { var x = st.get(x0.id), on = inStudy(x0.id); addCounts(agg, ms.get(x0.id)); tN += x.n; tT += x.t; nD += x.d; if (on) { nOn++; nN += x.n; } });
+      var open = !!GO[d.id], allOn = nOn === all.length;
+      out += '<div class="drow prow' + (open ? ' open' : '') + '" id="pr-' + esc(d.id) + '"' + (k ? '' : ' style="border-top:0"') + '><input type="checkbox" class="psel" data-id="' + esc(d.id) + '"' + (allOn ? ' checked' : '') + ' data-ind="' + (nOn && !allOn ? 1 : 0) + '" aria-label="Incluir ' + esc(d.name) + ' e os sub-baralhos no estudo">' +
+        '<button class="subtg" data-act="subtg" data-id="' + esc(d.id) + '" aria-expanded="' + open + '" aria-label="Abrir ou fechar ' + esc(d.name) + '"><span class="chv">›</span></button>' +
+        '<button class="nm" data-act="opendeck" data-id="' + esc(d.id) + '"><span style="display:block;overflow:hidden;text-overflow:ellipsis">' + esc(d.name) + '</span><span class="small muted" style="font-weight:400">' + ks.length + ' ' + plural(ks.length, 'sub-baralho', 'sub-baralhos') + ' · ' + (tT - tN) + '/' + tT + ' estudados</span></button>' +
+        chips(Math.min(nN, left), nD) + '</div>' + masteryRow(agg).replace('class="mrow"', 'class="mrow deck"');
+      out += '<div class="sub' + (open ? ' open' : '') + '" id="sub-' + esc(d.id) + '"><div class="subin">' + ks.map(function (x) { return deckRow(x, false, true); }).join('') + '</div></div>';
     });
-    out += '<div class="drow"><button class="btn ghost sm" data-act="newdeck" data-id="' + esc(g.id) + '">+ Baralho</button><span style="flex:1"></span>' +
+    out += '<div class="drow"><button class="btn ghost sm" data-act="newdeck" data-id="' + esc(g.id) + '">+ Baralho</button>' + '<span style="flex:1"></span>' +
       (ds.length ? '<button class="btn ghost sm" data-act="resetgrp" data-id="' + esc(g.id) + '">Resetar maestria…</button>' : '') + '</div></section>';
     return out;
   }
@@ -5102,7 +5204,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<label class="f"><span class="lab">Grupo</span><select id="imp-g">' + gopts + '</select></label>' +
       (IMP.gSel === '__new' ? '<input type="text" id="imp-gn" placeholder="Nome do novo grupo, ex.: Clínica Médica" value="' + esc(IMP.gNew) + '">' : '') +
       '<label class="f"><span class="lab">Baralho</span><select id="imp-d"' + (IMP.gSel === '__new' ? ' disabled' : '') + '>' + dopts + '</select></label>' +
-      (IMP.dSel === '__new' || IMP.gSel === '__new' ? '<input type="text" id="imp-dn" placeholder="Nome do novo baralho, ex.: Sepse" value="' + esc(IMP.dNew) + '">' : '') +
+      (IMP.dSel === '__new' || IMP.gSel === '__new' ? '<input type="text" id="imp-dn" placeholder="Nome do novo baralho, ex.: Sepse" value="' + esc(IMP.dNew) + '">' +
+        (IMP.gSel !== '__new' && topDecks(IMP.gSel).length ? '<label class="f"><span class="lab">Dentro de outro baralho (opcional)</span><select id="imp-par"><option value="">Nenhum: fica solto no grupo</option>' + topDecks(IMP.gSel).map(function (d) { return '<option value="' + esc(d.id) + '"' + (IMP.par === d.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select></label>' : '') : '') +
       '<label class="f"><span class="lab">Fonte deste lote (opcional)</span><input type="text" id="imp-src" value="' + esc(IMP.src) + '" placeholder="Ex.: Aula de Sepse, Diretriz SSC 2021"></label>' +
       '<p class="small muted">O material de onde os cartões saíram. Vai para todos os cartões deste lote e aparece no verso; uma coluna Fonte no CSV (com cabeçalho) vale no lugar.</p></div>' +
       '<div class="panel"><p class="small muted">Coluna 1 = frente, 2 = verso, 3 = extra (opcional). Colunas 4 e 5, se existirem, podem trazer o Grupo e o Baralho de cada cartão e valem no lugar do destino acima. Com cabeçalho, as colunas são reconhecidas pelo nome (Frente, Verso, Extra, Grupo, Baralho, Fonte, Imagem_frente, Imagem_verso). Aceita vírgula, ponto e vírgula ou tabulação.</p>' +
@@ -5164,7 +5267,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '148 · 14/12';
+  var APPV = '152 · 14/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
@@ -5280,7 +5383,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       return '<div class="modal" id="mbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Opções do baralho">' +
         '<div class="row between"><h2>' + esc(DM2.name) + '</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
         '<button class="btn" data-act="addcards" data-id="' + esc(DM2.id) + '">Adicionar cartões</button>' +
-        '<button class="btn" data-act="editd" data-id="' + esc(DM2.id) + '">Renomear, mover de grupo ou apagar</button>' +
+        '<button class="btn" data-act="editd" data-id="' + esc(DM2.id) + '">Renomear, mover de grupo ou assunto, ou apagar</button>' +
         '<button class="btn" data-act="resetdeck" data-id="' + esc(DM2.id) + '">Resetar maestria</button>' +
         (function () { var nE = deckCards(DM2.id).length; return nE ? '<button class="btn danger" data-act="emptydeck" data-id="' + esc(DM2.id) + '">' + (confirmKey === 'emptydeck' ? 'Toque de novo: apagar ' + nE + ' ' + plural(nE, 'cartão', 'cartões') + ' de vez' : 'Apagar todos os cartões (' + nE + ')') + '</button>' : ''; })() +
         '<button class="btn" data-act="closemodal">Cancelar</button></div></div>';
@@ -5359,6 +5462,24 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         '<div class="row"><button class="btn primary" data-act="examsave" style="flex:1">Salvar</button>' +
         (X.id ? '<button class="btn danger" data-act="examdel" data-id="' + esc(X.id) + '">' + (confirmKey === 'examdel' ? 'Confirmar' : 'Remover') + '</button>' : '') + '</div></div></div>';
     }
+    if (editing2 && editing2.t === 'qexitask' && QSS) {
+      var nd = QSS.res.length, nt = QSS.ids.length;
+      return '<div class="modal" id="mbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Sair das questões">' +
+        '<div class="row between"><h2>Sair no meio?</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
+        '<p class="small">Você respondeu ' + nd + ' de ' + nt + '. As respostas já estão salvas de qualquer jeito.</p>' +
+        '<button class="btn primary" data-act="qfinish">Finalizar agora e ver o resultado</button>' +
+        '<button class="btn" data-act="qpause">Sair e continuar depois (faltam ' + (nt - nd) + ')</button>' +
+        '<button class="btn ghost" data-act="qexit" data-v="go">Sair sem guardar</button></div></div>';
+    }
+    if (editing2 && editing2.t === 'subpick') {
+      var pd = deck(editing2.id); if (!pd) { editing2 = null; return ''; }
+      var cand = decksOf(pd.gid).filter(function (d) { return d.id !== pd.id && !kidsOf(d.id).length; });
+      return '<div class="modal" id="mbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Sub-baralhos">' +
+        '<div class="row between"><h2>Dentro de ' + esc(pd.name) + '</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
+        '<p class="small muted">Marque os baralhos que vão para dentro deste. Não muda nada no estudo, nos cartões nem nas questões ligadas a cada um.' + (decksOf(pd.gid).length - 1 > cand.length ? ' Baralhos que já têm sub-baralhos não aparecem aqui.' : '') + '</p>' +
+        (cand.length ? '<div class="subpick">' + cand.map(function (d) { var other = d.par && d.par !== pd.id && deck(d.par); return '<label class="ck"><input type="checkbox" data-id="' + esc(d.id) + '"' + (d.par === pd.id ? ' checked' : '') + '><span>' + esc(d.name) + (other ? '<br><span class="small muted">hoje dentro de ' + esc(deck(d.par).name) + '</span>' : '') + '</span></label>'; }).join('') + '</div>' : '<p class="small">Não há outros baralhos neste grupo.</p>') +
+        '<button class="btn primary" data-act="subpicksave">Salvar</button></div></div>';
+    }
     if (editing2) {
       var m = editing2, isG = m.t === 'grp', isN = m.id == null, canDel = false;
       if (!isN) canDel = isG ? settings.groups.length > 1 && settings.decks.length > decksOf(m.id).length : settings.decks.length > 1;
@@ -5398,7 +5519,12 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
             })() +
             '<p class="small muted">Só para este grupo. Medicina até a prova: o padrão (90%, 1 ano). Idioma ou algo para a vida toda: 85% e 3 a 5 anos deixam a revisão bem mais leve. Vale a partir da próxima revisão de cada cartão.</p>';
         })() : '') +
-        (!isG ? '<label class="f"><span class="lab">Grupo</span><select id="g-gid">' + settings.groups.map(function (g) { return '<option value="' + g.id + '"' + (m.gid === g.id ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select></label>' : '') +
+        (!isG ? '<label class="f"><span class="lab">Grupo</span><select id="g-gid">' + settings.groups.map(function (g) { return '<option value="' + g.id + '"' + (m.gid === g.id ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select></label>' +
+          (function () {
+            var cur = m.id != null && deck(m.id) ? deck(m.id) : null, curPar = cur ? cur.par || '' : m.par || '', hasK = cur && kidsOf(cur.id).length;
+            if (hasK) return '<p class="small muted">Tem ' + kidsOf(cur.id).length + ' ' + plural(kidsOf(cur.id).length, 'sub-baralho', 'sub-baralhos') + ' dentro, então não pode ir para dentro de outro baralho.</p>';
+            return '<label class="f"><span class="lab">Dentro de outro baralho (opcional)</span><select id="g-par"><option value="">Nenhum: fica solto no grupo</option>' + topDecks(m.gid, m.id).map(function (d) { return '<option value="' + esc(d.id) + '"' + (curPar === d.id ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select></label>';
+          })() : '') +
         (!isN && canDel ? (function () {
           var ids0 = isG ? decksOf(m.id).map(function (d) { return d.id; }) : [m.id], nC = 0; cards.forEach(function (c) { if (ids0.indexOf(c.k) >= 0) nC++; });
           if (!nC) return '<p class="small muted">' + (isG ? 'Este grupo' : 'Este baralho') + ' não tem cartões.</p>';
@@ -5413,6 +5539,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
 
   function fltOk(f) { if (!f || f === 'leech' || f === 'flag') return true; var id = f.slice(2); return f.charAt(0) === 'd' ? !!deck(id) : !!group(id); }
   function render(fromSync) {
+    if (DECKMIG && ready) { DECKMIG = false; touchSettings(['decks', 'studySel']); }
     if (!fltOk(FLT)) FLT = ''; if (!fltOk(EXPSEL)) EXPSEL = ''; if (BULK && !deck(BULK)) BULK = '';
     if (RESTORING) { app.innerHTML = '<div class="panel empty"><h2>Restaurando backup…</h2><p class="small muted">Não feche a página até terminar.</p></div>'; document.getElementById('modal').innerHTML = ''; return; }
     if (ready && (settings.accent || 'azul') !== ACC_CUR) { applyAccent(settings.accent || 'azul'); try { localStorage.setItem(ACC_KEY, settings.accent || 'azul'); } catch (e) {} }
@@ -5756,7 +5883,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     function ensureDeck(gid, name) {
       var d = settings.decks.find(function (x) { return x.gid === gid && norm(x.name) === norm(name); });
       if (d) return d.id;
-      d = { id: nextId('d', settings.decks), gid: gid, name: name }; settings.decks.push(d); settings.studySel.push(d.id); metaChanged = true; return d.id;
+      d = { id: nextId('d', settings.decks), gid: gid, name: name }; if (IMP.par && deck(IMP.par) && deck(IMP.par).gid === gid) d.par = IMP.par; settings.decks.push(d); settings.studySel.push(d.id); metaChanged = true; return d.id;
     }
     var seen = new Set(); cards.forEach(function (c) { seen.add(dk(c) + '\u0001' + c.f + '\u0001' + c.b + keySfx(c.m)); });
     var id = nextCardId(), added = [], skipped = 0, lastG = null, jobs = [], placed = [];
@@ -5793,7 +5920,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       var rpDel = added.length ? plan.rp.map(function (cid) { return cards.get(cid); }).filter(Boolean) : [];
       if (rpDel.length) deleteCards(rpDel);
       if (lastG) UI.closed[lastG] = false; saveUI();
-      IMP.text = ''; IMP.src = ''; IMP.files = null; IMP.zip = ''; IMP.busy = false; IMP.plan = null; view = 'home'; render();
+      IMP.text = ''; IMP.src = ''; IMP.par = ''; IMP.files = null; IMP.zip = ''; IMP.busy = false; IMP.plan = null; view = 'home'; render();
       toast(added.length + ' ' + plural(added.length, 'cartão importado', 'cartões importados') + (rpDel.length ? ' · ' + rpDel.length + ' ' + plural(rpDel.length, 'antigo apagado', 'antigos apagados') : '') + (okImg ? ' · ' + okImg + ' ' + plural(okImg, 'imagem', 'imagens') : '') +
         (failImg ? ' · ' + failImg + ' ' + plural(failImg, 'imagem falhou', 'imagens falharam') : '') + (okAud ? ' · ' + okAud + ' ' + plural(okAud, 'áudio/vídeo', 'áudios/vídeos') : '') + (failAud ? ' · ' + failAud + ' ' + plural(failAud, 'mídia falhou', 'mídias falharam') + ' (máx. 8 MB)' : '') + (skipped ? ' · ' + skipped + ' repetidos ignorados' : '') + (nPlaced ? ' · ' + nPlaced + ' na posição sugerida' : '') + (plan.rf.length ? ' · ' + plan.rf.length + ' já existentes para revisar' : ''));
     }
@@ -5848,8 +5975,14 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     } else {
       var gid = document.getElementById('g-gid').value;
       var newD = null;
-      if (m.id == null) { newD = { id: nextId('d', settings.decks), gid: gid, name: name }; settings.decks.push(newD); settings.studySel.push(newD.id); }
-      else { var d = deck(m.id); d.name = name; d.gid = gid; }
+      var prE = document.getElementById('g-par'), prV = prE ? prE.value : '';
+      if (prV && (!deck(prV) || deck(prV).gid !== gid || prV === m.id)) prV = '';   // o de cima precisa estar no mesmo grupo
+      if (m.id == null) { newD = { id: nextId('d', settings.decks), gid: gid, name: name }; if (prV) newD.par = prV; settings.decks.push(newD); settings.studySel.push(newD.id); }
+      else {
+        var d = deck(m.id); d.name = name;
+        if (d.gid !== gid) kidsOf(d.id).forEach(function (k0) { k0.gid = gid; });   // mudou de grupo: os sub-baralhos vão junto
+        d.gid = gid; if (prE) { if (prV) d.par = prV; else delete d.par; }
+      }
       touchSettings(newD ? ['decks', 'studySel'] : ['decks']);
       if (newD) { editing2 = null; toast('Baralho criado'); openDeck(newD.id); return; }
     }
@@ -5862,7 +5995,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     cards.forEach(function (c) { if (ids.indexOf(c.k) >= 0) killed.push(c); });
     deleteCards(killed);
     if (m.t === 'grp') { settings.decks = settings.decks.filter(function (d) { return ids.indexOf(d.id) < 0; }); settings.groups = settings.groups.filter(function (g) { return g.id !== m.id; }); }
-    else settings.decks = settings.decks.filter(function (d) { return d.id !== m.id; });
+    else { settings.decks = settings.decks.filter(function (d) { return d.id !== m.id; }); kidsOf(m.id).forEach(function (k0) { delete k0.par; }); }
     ids.forEach(function (id) { UI.sel.delete(id); });
     settings.studySel = settings.studySel.filter(function (id) { return ids.indexOf(id) < 0; });
     var gone = (m.t === 'grp' ? ['g:' + m.id] : []).concat(ids.map(function (id) { return 'd:' + id; })), exCh = false;
@@ -5903,7 +6036,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     switch (act) {
       case 'nav': var wasStudy = view === 'study'; ST.cur = null; go(v); if (wasStudy && v === 'home') setTimeout(maybeAutoOpt, 500); break;
       case 'studyall': if (studySet().size) startStudy(studyScope(), true); break;   // o Estudar geral sempre mistura tudo
-      case 'studyd': startStudy(new Set([id]), settings.order === 'rand'); break;
+      case 'studyd': startStudy(new Set(withKids(id)), settings.order === 'rand'); break;
       case 'mix': if (UI.sel.size) startStudy(new Set(UI.sel), true); break;
       case 'exit': ST.cur = null; go('home'); setTimeout(maybeAutoOpt, 500); break;
       case 'reveal': if (view === 'study' && ST.cur && !ST.shown) { grabTyp(); ST.shown = true; ST.anim = 'ans'; render(); requestAnimationFrame(revealScroll); } break;
@@ -5994,6 +6127,22 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       case 'newgrp': editing2 = { t: 'grp', id: null, name: '' }; confirmKey = ''; render(); break;
       case 'editg': editing2 = { t: 'grp', id: id, name: group(id).name }; confirmKey = ''; render(); break;
       case 'newdeck': editing2 = { t: 'deck', id: null, gid: id, name: '' }; confirmKey = ''; render(); break;
+      case 'subtg': (function () {   // abre/fecha com animação, sem redesenhar a tela
+          var GO = GP.open || (GP.open = {}); GO[id] = !GO[id];
+          var r0 = document.getElementById('pr-' + id), s0 = document.getElementById('sub-' + id);
+          if (r0) { r0.classList.toggle('open', GO[id]); var b0 = r0.querySelector('.subtg'); if (b0) b0.setAttribute('aria-expanded', GO[id]); }
+          if (s0) s0.classList.toggle('open', GO[id]); else render();
+        })(); break;
+      case 'newsub': var pd0 = deck(id); if (pd0) { editing2 = { t: 'deck', id: null, gid: pd0.gid, name: '', par: pd0.id }; confirmKey = ''; render(); } break;
+      case 'subpick': editing2 = { t: 'subpick', id: id }; render(); break;
+      case 'subpicksave': (function () {
+          var pd = deck(editing2 && editing2.id); if (!pd) return; var n0 = 0;
+          Array.prototype.forEach.call(document.querySelectorAll('.subpick input[data-id]'), function (el) {
+            var d = deck(el.getAttribute('data-id')); if (!d || d.id === pd.id) return;
+            if (el.checked && d.par !== pd.id) { d.par = pd.id; n0++; } else if (!el.checked && d.par === pd.id) { delete d.par; n0++; }
+          });
+          editing2 = null; if (n0) { touchSettings(['decks']); var GO = GP.open || (GP.open = {}); GO[pd.id] = true; } render(); toast(n0 ? 'Sub-baralhos atualizados' : 'Nada mudou');
+        })(); break;
       case 'editd': var dd = deck(id); editing2 = { t: 'deck', id: id, gid: dd.gid, name: dd.name }; confirmKey = ''; render(); break;
       case 'savegrp': saveGroupDeck(); break;
       case 'delgrp': if (confirmKey !== 'delgrp') { confirmKey = 'delgrp'; t.textContent = 'Confirmar: apagar de vez'; } else deleteGroupDeck(); break;
@@ -6115,6 +6264,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     else if (t.id === 'imptext') { IMP.text = t.value; IMP.hdr = looksHeader(importRows()[0]); document.getElementById('imppv').innerHTML = previewHtml(); }
     else if (t.id === 'imp-gn') { IMP.gNew = t.value; document.getElementById('imppv').innerHTML = previewHtml(); }
     else if (t.id === 'imp-dn') { IMP.dNew = t.value; document.getElementById('imppv').innerHTML = previewHtml(); }
+
     else if (t.id === 'imp-src') { IMP.src = t.value; }
     else if (t.id === 'gq') { GP.q = t.value; var gb = document.getElementById('gpbody'), g1 = group(GP.id); if (gb && g1) { gb.innerHTML = groupBody(g1); Array.prototype.forEach.call(gb.querySelectorAll('input[data-ind="1"]'), function (el) { el.indeterminate = true; }); } }
     else if (t.id === 'dq') { DK.q = t.value; DK.n = 100; var dl = document.getElementById('dklist'), d1 = deck(DK.id); if (dl && d1) dl.innerHTML = deckListHtml(d1); }
@@ -6160,7 +6310,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     else if (id === 'numlist') { settings.numList = t.checked; pSettings(['numList']); render(); }
     else if (id === 'gp-all' && GP.id) { setStudy(decksOf(GP.id).map(function (d) { return d.id; }), t.checked); render(); }
     else if (t.classList && t.classList.contains('dsel')) { setStudy([t.getAttribute('data-id')], t.checked); render(); }
-    else if (id === 'dk-in' && DK.id) { setStudy([DK.id], t.checked); render(); toast(t.checked ? 'Baralho no seu estudo' : 'Baralho fora do seu estudo'); }
+    else if (t.classList && t.classList.contains('psel')) { setStudy(withKids(t.getAttribute('data-id')), t.checked); render(); }
+    else if (id === 'dk-in' && DK.id) { setStudy(withKids(DK.id), t.checked); render(); toast(t.checked ? 'Baralho no seu estudo' : 'Baralho fora do seu estudo'); }
     else if (id === 'ex-all' && editing2) { syncExam(); editing2.all = t.checked; render(); }
     else if (id === 'ex-boost' && editing2) { editing2.boost = t.checked; }
     else if (t.classList && t.classList.contains('exsc') && editing2) {
@@ -6178,6 +6329,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     else if (id === 'exp-sel') { EXPSEL = t.value; }
     else if (id === 'imp-g') { IMP.gSel = t.value; var ds = t.value === '__new' ? [] : decksOf(t.value); IMP.dSel = ds.length ? ds[0].id : '__new'; render(); }
     else if (id === 'imp-d') { IMP.dSel = t.value; render(); }
+    else if (id === 'imp-par') { IMP.par = t.value; }
+    else if (id === 'g-gid' && editing2 && editing2.t === 'deck') { var gn1 = document.getElementById('g-name'); if (gn1) editing2.name = gn1.value; editing2.gid = t.value; editing2.par = ''; render(); }
     else if (id === 'hdr') { IMP.hdr = t.checked; document.getElementById('imppv').innerHTML = previewHtml(); }
     else if (id === 'impskip' || id === 'impskipq') { IMP[id === 'impskip' ? 'skipSame' : 'skipQ'] = t.checked; var y4 = window.scrollY; document.getElementById('imppv').innerHTML = previewHtml(); window.scrollTo(0, y4); }
     else if (id === 'ed-k') { syncEditing(); }
