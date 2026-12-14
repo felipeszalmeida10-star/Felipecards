@@ -523,6 +523,10 @@ article.card[data-act=reveal] { cursor: pointer; }
 .qalt:disabled { cursor: default; pointer-events: none; }
 .qalt { overflow: hidden; }
 .qac b { font-weight: 600; }
+.qwtb { display: block; font-size: 13px; margin: 2px 0 6px; color: var(--muted); }
+.qwtb.on { color: var(--danger); }
+.qwtrow { border-top: 1px solid var(--line); padding: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.qwtrow p { margin: 0; }
 .qailine { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .qailine > .linkbtn { align-self: flex-start; font-size: 14px; }
 .qaip .qaipr { display: flex; flex-direction: column; gap: 8px; }
@@ -2489,7 +2493,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   var QSS = null, QIMP = { text: '', files: null, zip: '', name: '' };
   function qHasCa(q) { return !!(q.ca && q.ca.some(function (x) { return x; })); }
   function qContent(q) {
-    var a = [q.e, q.a, q.g, q.c, q.ar, q.tm, q.k, q.src, q.hi ? 1 : 0, q.bn, q.yr], ex = [q.bad ? 1 : 0, q.nu || '', qHasCa(q) ? q.ca : null];
+    var a = [q.e, q.a, q.g, q.c, q.ar, q.tm, q.k, q.src, q.hi ? 1 : 0, q.bn, q.yr], ex = [q.bad ? 1 : 0, q.nu || '', qHasCa(q) ? q.ca : null, q.wt ? 1 : 0];
     while (ex.length && !ex[ex.length - 1]) ex.pop();
     return a.concat(ex);
   }
@@ -2497,7 +2501,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function qNum(q) { var n = parseInt(q.nu, 10); return isNaN(n) ? 1e9 + q.id : n; }
   function qFrom(id, v) {
     return { id: id, e: String(v[0] || ''), a: Array.isArray(v[1]) ? v[1].map(function (x) { return String(x == null ? '' : x); }) : [], g: +v[2] || 0, c: String(v[3] || ''),
-      ar: String(v[4] || ''), tm: String(v[5] || ''), k: String(v[6] || ''), src: String(v[7] || ''), hi: !!v[8], bn: String(v[9] || ''), yr: String(v[10] || ''), bad: !!v[11], ca: Array.isArray(v[13]) ? v[13].map(function (x) { return String(x == null ? '' : x); }) : [], nu: String(v[12] || '') || ((/Q\s?(\d+)\s*$/i.exec(String(v[7] || '')) || [])[1] || '') };
+      ar: String(v[4] || ''), tm: String(v[5] || ''), k: String(v[6] || ''), src: String(v[7] || ''), hi: !!v[8], bn: String(v[9] || ''), yr: String(v[10] || ''), bad: !!v[11], ca: Array.isArray(v[13]) ? v[13].map(function (x) { return String(x == null ? '' : x); }) : [], nu: String(v[12] || '') || ((/Q\s?(\d+)\s*$/i.exec(String(v[7] || '')) || [])[1] || ''), wt: !!v[14] };
   }
   function qsEnc(s) { return [s.n, s.ok, s.step, s.due, s.last, s.done ? 1 : 0]; }
   function qsDec(a) { return { n: +a[0] || 0, ok: +a[1] || 0, step: a[2] == null ? -1 : +a[2], due: +a[3] || 0, last: +a[4] || 0, done: !!a[5] }; }
@@ -2982,11 +2986,69 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h + tail;
   }
+
+  /* ----- Questões mal feitas: copiar para a IA corrigir; na importação a corrigida entra no lugar e volta para o estudo ----- */
+  function qBadList() { var a = []; Q.forEach(function (q) { if (q.bad) a.push(q); }); return a.sort(function (x, y) { return qProva(x).localeCompare(qProva(y)) || (parseInt(x.nu, 10) || 0) - (parseInt(y.nu, 10) || 0); }); }
+  function qBadText() {
+    var L = qBadList(), one = function (t) { return plain(t || '').replace(/\s*\n+\s*/g, ' ').trim(); };
+    var h = 'CORRIGIR QUESTÕES MAL FEITAS\nMarquei as questões abaixo como mal feitas (gabarito errado, enunciado ambíguo, alternativa sem sentido, faltando dado, mais de uma correta, erro de digitação ou de transcrição da prova). Corrija cada uma:\n' +
+      '* Leia o que eu escrevi em "O que achei errado" (quando houver) e confira tudo: o gabarito, se só uma alternativa está correta, se o enunciado traz os dados necessários e se os comentários batem com o gabarito.\n' +
+      '* Questão de prova real (banca que não começa com IA): mantenha o sentido original da banca; só conserte o que foi transcrito errado. Se o gabarito oficial for discutível, mantenha o oficial e explique no Comentario. Se eu mandar o PDF da prova, use-o.\n' +
+      '* Questão criada por IA: pode reescrever o enunciado e as alternativas para ficar sem ambiguidade, com uma só correta e as erradas plausíveis.\n' +
+      '* Repita EXATAMENTE Banca, Ano e Numero de cada uma (é por eles que o app troca a questão antiga pela corrigida). Grupo, Baralho, Tema e Area também iguais.\n' +
+      '* Refaça o Comentario e os Comentario_A a Comentario_E de acordo com a versão corrigida.\n' +
+      '* Se uma questão não tiver conserto, não a inclua no CSV e diga qual foi e por quê.\n' +
+      'Saída: um único CSV no bloco de código, com o cabeçalho do meu prompt de questões. Depois do bloco, uma linha por questão dizendo o que estava errado e o que você mudou.\n\n=== QUESTÕES MAL FEITAS (' + L.length + ') ===\n';
+    L.forEach(function (q, i) {
+      var d = deck(qDeck(q)), g = d ? group(d.gid) : null, note = '';
+      QA.forEach(function (e) { if (e && e[0] === q.id && e[5] === 6 && e[6]) note = e[6]; });
+      h += '\n--- ' + (i + 1) + ' ---\nBanca: ' + (q.bn || '') + ' | Ano: ' + (q.yr || '') + ' | Numero: ' + (q.nu || '') + (d ? ' | Grupo: ' + g.name + ' | Baralho: ' + d.name : '') + (q.tm ? ' | Tema: ' + q.tm : '') + (q.ar ? ' | Area: ' + q.ar : '') + '\n';
+      h += 'Enunciado: ' + one(q.e) + (q.hi ? ' [a questão tem imagem, que não vai neste texto; ela é mantida]' : '') + '\n';
+      q.a.forEach(function (x, j) { h += LET.charAt(j) + ') ' + one(x) + '\n'; });
+      h += 'Gabarito atual: ' + LET.charAt(q.g) + '\n';
+      if (q.c) h += 'Comentario atual: ' + one(q.c) + '\n';
+      (q.ca || []).forEach(function (c, j) { if (c) h += 'Comentario_' + LET.charAt(j) + ' atual: ' + one(c) + '\n'; });
+      h += 'O que achei errado: ' + (note ? one(note) : '(não escrevi)') + '\n';
+    });
+    return h + '\n\nMEU PROMPT PADRÃO DE QUESTÕES (siga as mesmas regras de formato, estilo, comentários e CSV; ignore o que ele diz sobre material anexo):\n' + (PROMPTS.criar || '');
+  }
+
+  /* ----- Tema errado: marca durante a questão, ajeita depois numa lista só ----- */
+  function qWtList() { var a = []; Q.forEach(function (q) { if (q.wt) a.push(q); }); return a; }
+  // Temas existentes, com a área e o baralho mais comuns de cada um (para a questão movida ir junto)
+  function qTemaInfo() {
+    return qMemo('tminfo', '', function () {
+      var m = new Map();
+      Q.forEach(function (q) { if (!q.tm) return; var o = m.get(q.tm) || { tm: q.tm, n: 0, ar: {}, k: {} }; o.n++; o.ar[q.ar || ''] = (o.ar[q.ar || ''] || 0) + 1; var d = qDeck(q); if (d) o.k[d] = (o.k[d] || 0) + 1; m.set(q.tm, o); });
+      var top = function (h) { var b = '', bn = 0; Object.keys(h).forEach(function (k) { if (h[k] > bn) { b = k; bn = h[k]; } }); return b; };
+      return Array.from(m.values()).map(function (o) { return { tm: o.tm, n: o.n, ar: top(o.ar), k: top(o.k) }; }).sort(function (a, b) { return (a.ar || '~').localeCompare(b.ar || '~') || a.tm.localeCompare(b.tm); });
+    });
+  }
+  function qWtMove(q, tm) {
+    var o = qTemaInfo().filter(function (x) { return x.tm === tm; })[0]; if (!q || !o) return;
+    q.tm = o.tm; q.ar = o.ar; if (o.k) q.k = o.k; q.wt = false; pQ([q.id]);
+  }
+  function qWtHtml() {
+    var L = qWtList(), T = qTemaInfo(), areas = [];
+    T.forEach(function (o) { if (areas.indexOf(o.ar) < 0) areas.push(o.ar); });
+    var opts = function (q) {
+      return '<option value="">Mover para…</option>' + areas.map(function (a) { return '<optgroup label="' + esc(a || 'Sem área') + '">' + T.filter(function (o) { return o.ar === a; }).map(function (o) { return '<option value="' + esc(o.tm) + '"' + (o.tm === q.tm ? ' disabled' : '') + '>' + esc(o.tm) + ' (' + o.n + ')</option>'; }).join('') + '</optgroup>'; }).join('');
+    };
+    return '<div class="row between"><h2>Ajeitar temas</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
+      (L.length ? '<p class="small muted">' + L.length + ' ' + plural(L.length, 'questão marcada', 'questões marcadas') + '. Escolha o tema certo: a questão vai para ele, com a área e o baralho dele. Se o tema certo ainda não existe, use Editar.</p>' +
+        L.map(function (q) {
+          var t = plain(q.e).replace(/\s+/g, ' ').trim();
+          return '<div class="qwtrow"><p class="small"><b>' + esc(t.length > 170 ? t.slice(0, 170) + '…' : t) + '</b></p><p class="small muted">Agora: ' + esc((q.ar ? q.ar + ' › ' : '') + (q.tm || 'Sem tema')) + ' · ' + esc(qProva(q)) + (q.nu ? ' Q' + esc(q.nu) : '') + '</p>' +
+            '<select class="qwtsel" data-id="' + q.id + '" aria-label="Tema certo">' + opts(q) + '</select>' +
+            '<div class="row"><button class="btn sm" data-act="qview" data-id="' + q.id + '">Ver / Editar</button><button class="btn sm" data-act="qwtok" data-id="' + q.id + '">O tema está certo</button></div></div>';
+        }).join('') : '<p class="small muted">Nenhuma questão marcada. Durante as questões, toque em "Tema errado?" embaixo da fonte para marcar.</p>');
+  }
   function qCopyOpen(kind, per) { editing2 = { t: 'qcopy', kind: kind, per: per || 'new' }; confirmKey = ''; render(); }
   function qCopyText() {
     var X = editing2;
     if (X.kind === 'warn') return QIMP.warnText || '';
     if (X.kind === 'aihard' || X.kind === 'ailow') return qAiReq(X.kind, X.per);
+    if (X.kind === 'bad') return qBadText();
     if (X.kind === 'leech') return leechText();
     if (X.kind === 'flag') return flagText();
     if (X.kind === 'prompt') return (PROMPTS[X.per] || '') + (X.per === 'questoes' || X.per === 'criar' ? '\n\n' + qTemasText() : '');
@@ -3076,9 +3138,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var rows = parseCSV(t, detectDelim(t)); if (!rows.length) return null;
     var hm = {}; rows[0].forEach(function (cell, i) { var n = norm(cell).replace(/[_:]/g, ' ').replace(/\s+/g, ' ').trim(); Object.keys(QHN).forEach(function (k) { if (hm[k] === undefined && QHN[k].indexOf(n) >= 0) hm[k] = i; }); });
     if (hm.e === undefined || hm.g === undefined) return { err: 'Não achei as colunas Enunciado e Gabarito na primeira linha (cabeçalho).' };
-    var have = new Set(), byKey = new Map(), byNum = new Map();
-    Q.forEach(function (q) { var kk = norm(q.e).slice(0, 300) + '|' + norm(q.src); have.add(kk); byKey.set(kk, q); if (q.nu) byNum.set(norm(q.bn) + '|' + q.yr + '|' + q.nu, q); });
-    var P = { items: [], upd: [], dup: 0, bad: 0, anul: 0, linked: 0, noimg: 0, mk: new Map(), warn: [], tex: 0 };
+    var have = new Set(), byKey = new Map(), byNum = new Map(), badNum = new Map();
+    Q.forEach(function (q) { var kk = norm(q.e).slice(0, 300) + '|' + norm(q.src); have.add(kk); byKey.set(kk, q); if (q.nu) { byNum.set(norm(q.bn) + '|' + q.yr + '|' + q.nu, q); if (q.bad) badNum.set(norm(q.bn) + '|' + q.yr + '|' + q.nu, q); } });
+    var P = { items: [], upd: [], fix: [], dup: 0, bad: 0, anul: 0, linked: 0, noimg: 0, mk: new Map(), warn: [], tex: 0 };
     var nTex = 0;
     function cell(r, k) { var i = hm[k]; if (i === undefined || i >= r.length) return ''; var c0 = clean(r[i]), c1 = texFix(c0); if (c1 !== c0) nTex++; return c1; }
     rows.slice(1).forEach(function (r) {
@@ -3091,6 +3153,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       var key = norm(e).slice(0, 300) + '|' + norm(src), nuk = norm(bn) + '|' + yr + '|' + nu.replace(/^q/i, '');
       // Questão que já existe (mesmo enunciado e fonte, ou mesma banca, ano e número com as mesmas alternativas e gabarito):
       // não duplica; se vierem comentários novos, só troca os comentários.
+      // Questão marcada como mal feita (mesma banca, ano e número, ou mesmo enunciado): a corrigida entra no lugar dela.
+      var bq = (nu ? badNum.get(nuk) : null) || (byKey.get(key) && byKey.get(key).bad ? byKey.get(key) : null);
+      if (bq) { if (P.fix.every(function (u) { return u.q !== bq; })) P.fix.push({ q: bq, e: e.slice(0, 5000), a: alts.map(function (x) { return x.slice(0, 800); }), g: g, c: cell(r, 'c').slice(0, 4000), ca: cas }); else P.dup++; return; }
       var ex = byKey.get(key) || (nu ? byNum.get(nuk) : null);
       if (ex && !byKey.has(key) && (ex.a.length !== alts.length || ex.g !== g)) ex = null;
       if (ex) {
@@ -3123,10 +3188,15 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     return P;
   }
   function qDoImport() {
-    var P = qPlan(); if (!P || P.err || (!P.items.length && !P.upd.length)) { toast(P && P.err ? P.err : 'Nada para importar'); return; }
-    var nUp = P.upd.length;
-    if (nUp) { P.upd.forEach(function (u) { u.q.c = u.c; u.q.ca = u.ca; }); pQ(P.upd.map(function (u) { return u.q.id; })); }
-    if (!P.items.length) { QIMP = { text: '', files: null, zip: '', name: '' }; toast(nUp + ' ' + plural(nUp, 'questão com comentários atualizados', 'questões com comentários atualizados')); view = 'questions'; render(); return; }
+    var P = qPlan(); if (!P || P.err || (!P.items.length && !P.upd.length && !P.fix.length)) { toast(P && P.err ? P.err : 'Nada para importar'); return; }
+    var nUp = P.upd.length + P.fix.length;
+    if (P.upd.length) { P.upd.forEach(function (u) { u.q.c = u.c; u.q.ca = u.ca; }); pQ(P.upd.map(function (u) { return u.q.id; })); }
+    if (P.fix.length) {
+      // Corrigida: troca o conteúdo, sai de mal feita e volta como nova (as respostas antigas, à versão errada, continuam sem contar).
+      P.fix.forEach(function (u) { var q = u.q; q.e = u.e; q.a = u.a; q.g = u.g; q.c = u.c; q.ca = u.ca; q.bad = false; QS.delete(q.id); });
+      var fx = P.fix.map(function (u) { return u.q.id; }); pQ(fx); pQS(fx);
+    }
+    if (!P.items.length) { QIMP = { text: '', files: null, zip: '', name: '' }; toast(nUp + ' ' + plural(nUp, 'questão atualizada', 'questões atualizadas')); view = 'questions'; render(); return; }
     var id = nextQid(), ids = [], jobs = [], made = new Map();
     if (QIMP.mk !== false && P.mk.size) {
       P.mk.forEach(function (o, key) {
@@ -3372,9 +3442,11 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     h += '<div class="panel"><h2>Erros para virar flashcard</h2><p class="small muted">' + (newErr ? newLab : 'Nenhum erro novo desde a última cópia') + '. Copie com os motivos (os acertos em que você ficou entre duas vão junto) e cole na IA junto com o seu prompt de flashcards.</p>' +
       '<button class="btn' + (newErr ? ' primary' : '') + '" data-act="qcopy" data-v="err">Copiar erros e motivos</button>' +
       (function () {
-        var A = qAiAll(); if (!A.length) return '';
+        var A = qAiAll(), nb = qBadList().length, nw = qWtList().length, bl = (nb ? '<div class="qailine"><button class="linkbtn" data-act="qcopy" data-v="bad">' + nb + ' ' + plural(nb, 'questão mal feita', 'questões mal feitas') + ' · Copiar para a IA corrigir</button></div>' : '') +
+          (nw ? '<div class="qailine"><button class="linkbtn" data-act="qwtfix">' + nw + ' ' + plural(nw, 'questão', 'questões') + ' com tema errado · Ajeitar</button></div>' : '');
+        if (!A.length) return bl;
         return '<div class="qailine"><button class="linkbtn" data-act="qaiopen">Questões da IA: ' + A.length + ' ' + plural(A.length, 'tema pede', 'temas pedem') + ' ajuste · ' + (QV.aiOpen ? 'Fechar' : 'Ver') + '</button>' +
-          (QV.aiOpen ? '<div class="qaip">' + qAiRows(A) + '</div>' : '') + '</div>';
+          (QV.aiOpen ? '<div class="qaip">' + qAiRows(A) + '</div>' : '') + '</div>' + bl;
       })() + '</div>';
     var S = qStats();
     if (S.n) {
@@ -3604,7 +3676,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var q = Q.get(QSS.ids[QSS.i]);
     var sh = QSS.shown, e = sh ? QA[QSS.ai] : null;
     var h = '<div class="sbar"><button class="btn ghost" data-act="qexit">← Sair</button><span class="mono small muted">' + (settings.qTimer !== false ? '<span id="qclock">' + qClockText() + '</span> · ' : '') + (QSS.i + 1) + ' / ' + QSS.ids.length + '</span></div>';
-    h += '<article class="card qcard">' + qCardHead(q) + '<div class="qe">' + fmt(q.e) + '</div>' + (q.hi ? imgTag('q' + q.id) : '') + '<div class="qalts">';
+    h += '<article class="card qcard">' + qCardHead(q) + '<button class="linkbtn qwtb' + (q.wt ? ' on' : '') + '" data-act="qwt" data-id="' + q.id + '">' + (q.wt ? '⚑ Marcada: tema errado (toque para desmarcar)' : 'Tema errado?') + '</button><div class="qe">' + fmt(q.e) + '</div>' + (q.hi ? imgTag('q' + q.id) : '') + '<div class="qalts">';
     QSS.perm.forEach(function (i) {
       var cls = 'qalt';
       if (sh) { if (i === q.g) cls += ' right'; else if (i === e[4]) cls += ' wrong'; else cls += ' dim'; }
@@ -3692,7 +3764,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       var nmk = 0; P.mk.forEach(function (o) { nmk += o.n; });
       var nl = P.items.length - P.linked - (QIMP.mk !== false ? nmk : 0);
       pv = '<div class="krows small"><div><span>Novas</span><b>' + P.items.length + '</b></div><div><span>Ligadas a um baralho</span><b>' + P.linked + '</b></div>' + (nl ? '<div><span>Sem baralho (dá para ligar depois)</span><b>' + nl + '</b></div>' : '') +
-        (P.upd.length ? '<div><span>Já estavam no app: comentários atualizados</span><b>' + P.upd.length + '</b></div>' : '') + (P.dup ? '<div><span>Já estavam no app (puladas)</span><b>' + P.dup + '</b></div>' : '') + (P.anul ? '<div><span>Anuladas (puladas)</span><b>' + P.anul + '</b></div>' : '') +
+        (P.fix.length ? '<div><span>Mal feitas corrigidas (entram no lugar e voltam ao estudo)</span><b>' + P.fix.length + '</b></div>' : '') + (P.upd.length ? '<div><span>Já estavam no app: comentários atualizados</span><b>' + P.upd.length + '</b></div>' : '') + (P.dup ? '<div><span>Já estavam no app (puladas)</span><b>' + P.dup + '</b></div>' : '') + (P.anul ? '<div><span>Anuladas (puladas)</span><b>' + P.anul + '</b></div>' : '') +
         (P.bad ? '<div><span>Incompletas (sem enunciado, alternativas ou gabarito)</span><b>' + P.bad + '</b></div>' : '') + (P.noimg ? '<div><span>Imagem citada mas não achada no .zip</span><b>' + P.noimg + '</b></div>' : '') + '</div>' +
         (P.tex ? '<p class="small muted">' + P.tex + ' ' + plural(P.tex, 'trecho com símbolo de fórmula convertido', 'trechos com símbolos de fórmula convertidos') + ' (ex.: $mm^3$ → mm³).</p>' : '') +
         (P.warn.length ? '<div class="panel bk qwarnimp"><h2>' + P.warn.length + ' ' + plural(P.warn.length, 'aviso', 'avisos') + ' antes de importar</h2><ul class="small">' + P.warn.slice(0, 12).map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>' + (P.warn.length > 12 ? '<p class="small muted">e mais ' + (P.warn.length - 12) + '.</p>' : '') +
@@ -3708,7 +3780,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         (P.mk.size ? '<label class="ck"><input type="checkbox" id="qmk"' + (QIMP.mk !== false ? ' checked' : '') + '><span>Criar ' + P.mk.size + ' ' + plural(P.mk.size, 'baralho que ainda não existe', 'baralhos que ainda não existem') + ' (' + nmk + ' ' + plural(nmk, 'questão', 'questões') + ')<br><span class="small muted">' +
           Array.from(P.mk.values()).slice(0, 8).map(function (o) { return esc(o.g + ' › ' + o.d); }).join(' · ') + (P.mk.size > 8 ? ' e mais ' + (P.mk.size - 8) : '') + '. Ficam vazios até você colocar cartões.</span></span></label>' : '');
       if (P.items[0]) { var it = P.items[0]; pv += '<div class="card" style="min-height:0"><div class="small muted">' + esc(it.src) + (it.tm ? ' · ' + esc(it.tm) : '') + (it.k ? '<br>' + esc(deckPath(it.k)) : '') + '</div><div>' + fmt(it.e.slice(0, 400)) + '</div><div class="small">' + it.a.map(function (x, i) { return (i === it.g ? '<b>' : '') + LET.charAt(i) + ') ' + fmt(x.slice(0, 120)) + (i === it.g ? '</b>' : ''); }).join('<br>') + '</div></div>'; }
-      pv += '<button class="btn primary" data-act="qdoimport"' + (P.items.length || P.upd.length ? '' : ' disabled') + '>' + (P.items.length ? 'Importar ' + P.items.length + ' ' + plural(P.items.length, 'questão', 'questões') + (P.upd.length ? ' e atualizar ' + P.upd.length : '') : 'Atualizar comentários de ' + P.upd.length + ' ' + plural(P.upd.length, 'questão', 'questões')) + '</button>';
+      pv += '<button class="btn primary" data-act="qdoimport"' + (P.items.length || P.upd.length || P.fix.length ? '' : ' disabled') + '>' + (P.items.length ? 'Importar ' + P.items.length + ' ' + plural(P.items.length, 'questão', 'questões') + (P.upd.length + P.fix.length ? ' e atualizar ' + (P.upd.length + P.fix.length) : '') : 'Atualizar ' + (P.upd.length + P.fix.length) + ' ' + plural(P.upd.length + P.fix.length, 'questão', 'questões')) + '</button>';
     }
     return '<div class="sbar"><button class="btn ghost" data-act="qback">← Questões</button></div><h1>Importar questões</h1>' +
       '<div class="panel"><p class="small muted">Arquivo .csv (ou .zip com o .csv e a pasta img/) gerado pelo prompt de questões. Para a IA ligar cada questão ao baralho certo, copie seus temas e cole junto com a prova.</p>' +
@@ -3802,13 +3874,14 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (X.t === 'qcopy') {
       var txt = qCopyText(), nE = X.kind === 'err' ? qErrSel(X).length : 0, eDk = X.kind === 'err' ? qErrDecks(X.per) : [];
       if (X.tm && !eDk.some(function (o) { return o.k === X.tm; })) { X.tm = ''; txt = qCopyText(); nE = X.kind === 'err' ? qErrSel(X).length : 0; }
-      return wrap('Copiar', '<div class="row between"><h2>' + (X.kind === 'flag' ? 'Marcados para a IA' : X.kind === 'leech' ? 'Cartões-problema para a IA' : X.kind === 'warn' ? 'Avisos para a IA' : X.kind === 'aihard' ? 'Questões mais difíceis' : X.kind === 'ailow' ? 'Explicar melhor os erros' : X.kind === 'prompt' ? esc(PNAME[X.per] || 'Prompt') : X.kind === 'temas' ? 'Meus temas' : 'Erros para a IA') + '</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
+      return wrap('Copiar', '<div class="row between"><h2>' + (X.kind === 'flag' ? 'Marcados para a IA' : X.kind === 'leech' ? 'Cartões-problema para a IA' : X.kind === 'warn' ? 'Avisos para a IA' : X.kind === 'aihard' ? 'Questões mais difíceis' : X.kind === 'ailow' ? 'Explicar melhor os erros' : X.kind === 'bad' ? 'Corrigir mal feitas' : X.kind === 'prompt' ? esc(PNAME[X.per] || 'Prompt') : X.kind === 'temas' ? 'Meus temas' : 'Erros para a IA') + '</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
         (X.kind === 'err' && X.per !== 'sess' ? '<div class="seg">' + [['new', 'Não copiados'], ['7d', '7 dias'], ['all', 'Todos']].map(function (o) { return '<button data-act="qper" data-v="' + o[0] + '" aria-pressed="' + (X.per === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' : '') +
         (X.kind === 'err' && eDk.length > 1 ? '<label class="f"><span class="lab">Tema</span><select id="qc-tm"><option value="">Todos os temas (' + eDk.reduce(function (a, o) { return a + o.n; }, 0) + ' erros)</option>' +
           eDk.map(function (o) { return '<option value="' + esc(o.k) + '"' + (X.tm === o.k ? ' selected' : '') + '>' + esc(o.name) + ' (' + o.n + ')</option>'; }).join('') + '</select></label>' +
           '<p class="small muted">' + (X.tm ? (X.tm === 'none' ? 'Só os erros sem baralho.' : 'Um tema por vez: vai o baralho inteiro (até 200 cartões), então a IA vê todos os cartões que já existem e não repete.') : 'Com muitos erros, copie um tema por vez: o texto fica menor e a IA vê o baralho inteiro.') + '</p>' : '') +
         (X.kind === 'flag' ? '<p class="small muted">' + flagList().length + ' ' + plural(flagList().length, 'cartão', 'cartões') + '. Já vai com as instruções. Cole na IA, escreva o que te incomodou e importe o CSV que ela devolver em Ajustes › Importar cartões: os corrigidos entram no lugar dos antigos.</p>' :
         X.kind === 'leech' ? '<p class="small muted">' + leechList().length + ' ' + plural(leechList().length, 'cartão', 'cartões') + '. Já vai com as instruções. Cole na IA e importe o CSV que ela devolver em Ajustes › Importar cartões: os novos entram no lugar dos originais, e os originais são apagados (o histórico de estudo continua contando no Progresso).</p>' :
+        X.kind === 'bad' ? '<p class="small muted">' + qBadList().length + ' ' + plural(qBadList().length, 'questão marcada', 'questões marcadas') + ' como mal feita. Se for prova real, mande o PDF junto. Importe o CSV em Questões › Importar: cada corrigida entra no lugar da antiga e volta para o estudo como nova.</p>' :
         X.kind === 'aihard' ? '<p class="small muted">Tema ' + esc(X.per) + '. Já vai com as questões que existem e o seu prompt de questões. Cole na IA (se puder, mande o material de novo) e importe o CSV em Questões › Importar: as novas entram no mesmo conjunto.</p>' :
         X.kind === 'ailow' ? '<p class="small muted">Tema ' + esc(X.per) + '. Já vai com os seus erros, os motivos e o seu prompt de questões. Importe o CSV em Questões › Importar: nas questões que você já tem, o app só troca os comentários; as parecidas entram no mesmo conjunto.</p>' :
         X.kind === 'warn' ? '<p class="small muted">Cole na mesma conversa em que a IA gerou as questões. Depois importe o CSV corrigido (as que já estiverem no app são puladas; apague antes as que quiser substituir).</p>' :
@@ -3830,6 +3903,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         '<button class="btn primary" data-act="qboostdo">Reforçar ' + n + ' cartões</button><button class="btn" data-act="closemodal">Cancelar</button>');
     }
     if (X.t === 'qedit') return wrap('Editar questão', qEditHtml());
+    if (X.t === 'qwtfix') return wrap('Ajeitar temas', qWtHtml());
     if (X.t === 'qview') {
       var q = Q.get(X.id); if (!q) { editing2 = null; return ''; }
       var s = QS.get(q.id), hist = QA.filter(function (e) { return e && e[0] === q.id; });
@@ -3939,7 +4013,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   }
   function qCopyDo(save) {
     var txt = qCopyText();
-    if (save) { saveFile((editing2.kind === 'flag' ? 'cartoes-marcados-' : editing2.kind === 'leech' ? 'cartoes-problema-' : editing2.kind === 'warn' ? 'avisos-questoes-' : editing2.kind === 'aihard' ? 'questoes-mais-dificeis-' : editing2.kind === 'ailow' ? 'explicar-erros-' : editing2.kind === 'prompt' ? 'prompt-' + editing2.per + '-' : editing2.kind === 'temas' ? 'meus-temas-' : 'erros-questoes-') + stamp() + '.txt', txt, 'text/plain').then(function (ok) { if (ok) { qMarkCopied(); render(); } }); return; }
+    if (save) { saveFile((editing2.kind === 'flag' ? 'cartoes-marcados-' : editing2.kind === 'leech' ? 'cartoes-problema-' : editing2.kind === 'warn' ? 'avisos-questoes-' : editing2.kind === 'aihard' ? 'questoes-mais-dificeis-' : editing2.kind === 'bad' ? 'corrigir-mal-feitas-' : editing2.kind === 'ailow' ? 'explicar-erros-' : editing2.kind === 'prompt' ? 'prompt-' + editing2.per + '-' : editing2.kind === 'temas' ? 'meus-temas-' : 'erros-questoes-') + stamp() + '.txt', txt, 'text/plain').then(function (ok) { if (ok) { qMarkCopied(); render(); } }); return; }
     var done = function () { qMarkCopied(); toast('Copiado. Agora é só colar na IA'); render(); };
     var fallback = function () { var el = document.getElementById('qcopytxt'); if (el) { el.focus(); el.select(); try { if (document.execCommand('copy')) { done(); return; } } catch (e) {} } toast('Não deu para copiar direto: o texto ficou selecionado, use Copiar do celular'); };
     try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, fallback); else fallback(); } catch (e) { fallback(); }
@@ -4097,6 +4171,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       case 'qexit': qSaveNote(); var rv = QSS && QSS.review; QSS = null; if (rv) { QMK.res = rv; go('qmockres'); } else go('questions'); return true;
       case 'qback': confirmKey = ''; go('questions'); return true;
       case 'qcopy': qCopyOpen(v, id || 'new'); return true;
+      case 'qwt': (function () { var q = Q.get(+id); if (!q) return; q.wt = !q.wt; pQ([q.id]); toast(q.wt ? 'Marcada: ajeite em Questões › tema errado' : 'Desmarcada'); render(); })(); return true;
+      case 'qwtfix': editing2 = { t: 'qwtfix' }; render(); return true;
+      case 'qwtok': (function () { var q = Q.get(+id); if (!q) return; q.wt = false; pQ([q.id]); render(); })(); return true;
       case 'qaiopen': QV.aiOpen = !QV.aiOpen; var y5 = window.scrollY; render(); window.scrollTo(0, y5); return true;
       case 'qper': if (editing2) { editing2.per = v; editing2.tm = ''; render(); } return true;
       case 'qcopydo': qCopyDo(false); return true;
@@ -4160,6 +4237,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         if (t.checked) { QB.area.push(bv); var ofB = new Set(); Q.forEach(function (q) { if ((q.ar || 'Sem área') === bv) ofB.add(q.tm || 'Sem tema'); }); QB.tm = QB.tm.filter(function (x) { return !ofB.has(x); }); }
       } else { QB.tm = QB.tm.filter(function (x) { return x !== bv; }); if (t.checked) QB.tm.push(bv); }
       confirmKey = ''; QV.shown = 60; var yb1 = window.scrollY; render(); window.scrollTo(0, yb1);
+    }
+    else if (t.classList && t.classList.contains('qwtsel')) {
+      if (!t.value) return true; var qw = Q.get(+t.getAttribute('data-id')); qWtMove(qw, t.value); toast('Movida para ' + t.value); render(); return true;
     }
     else if (t.classList && (t.classList.contains('bpp') || t.classList.contains('bpi'))) {
       var bp0 = t.getAttribute('data-v'), bks = t.classList.contains('bpp') ? [bp0] : qProvas().filter(function (o) { return qInst(o.bn) === bp0; }).map(function (o) { return o.k; });
@@ -5084,7 +5164,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '146 · 14/12';
+  var APPV = '148 · 14/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
