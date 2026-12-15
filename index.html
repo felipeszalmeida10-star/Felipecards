@@ -844,7 +844,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     ret: 0.9, newPerDay: 20, maxInt: 365, fuzz: true, autoOpt: true,
     init: [3, 1440, 10080, 43200, 86400], w: null, lastOptCount: 0, lastOpt: null,
     groups: [{ id: 'g0', name: 'Geral' }], decks: [{ id: 'd0', gid: 'g0', name: 'Geral' }],
-    day: '', newDone: 0, newBy: {}, revDone: 0, bonus: 0, roundSize: 10, lastBackup: 0, exams: [], studySel: null, order: 'prog', theme: '', numList: true, noNew: '', leechOk: {}, qBoost: [], qNo: {}, qMap: {}, qShuf: true, qTimer: true, qAiHi: 85, qAiLo: 60, qSel: null, qResume: null, qMock: null, qMocks: []
+    day: '', newDone: 0, newBy: {}, revDone: 0, bonus: 0, roundSize: 10, lastBackup: 0, exams: [], studySel: null, order: 'prog', theme: '', numList: true, noNew: '', leechOk: {}, qBoost: [], qNo: {}, qMap: {}, qShuf: true, qTimer: true, qAiHi: 85, qAiLo: 60, qRevMax: 20, qRevDay: null, qSchedV: 0, qSel: null, qResume: null, qMock: null, qMocks: []
   };
   var settings = clone(DEF);
   var cards = new Map(), stt = new Map();
@@ -939,7 +939,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     s.qNo = s.qNo && typeof s.qNo === 'object' && !Array.isArray(s.qNo) ? s.qNo : {};
     s.qMap = s.qMap && typeof s.qMap === 'object' && !Array.isArray(s.qMap) ? s.qMap : {};
     s.qBoost = Array.isArray(s.qBoost) ? s.qBoost.filter(function (b) { return b && b.k && +b.ts > 0 && Array.isArray(b.it); }) : [];
-    s.qShuf = s.qShuf !== false; s.qTimer = s.qTimer !== false; s.qAiHi = +s.qAiHi || 85; s.qAiLo = +s.qAiLo || 60;
+    s.qShuf = s.qShuf !== false; s.qTimer = s.qTimer !== false; s.qAiHi = +s.qAiHi || 85; s.qAiLo = +s.qAiLo || 60; s.qRevMax = s.qRevMax == null ? 20 : +s.qRevMax || 0;
     s.qMock = s.qMock && Array.isArray(s.qMock.ids) && s.qMock.ids.length ? s.qMock : null;
     s.qMocks = Array.isArray(s.qMocks) ? s.qMocks.filter(function (r) { return r && Array.isArray(r.ids) && r.ai; }).slice(0, 20) : [];
     if ((!Array.isArray(s.exams) || !s.exams.length) && s.exam && +s.exam.ts) s.exams = [{ id: 'p1', name: 'Prova', ts: +s.exam.ts, scope: [], boost: s.exam.boost !== false }];
@@ -2530,7 +2530,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   /* ===================== Questões ===================== */
   // Dados separados dos cartões: qt_ (conteúdo, 16 por documento), qs_ (situação de revisão), qa_ (cada resposta dada).
   var Q = new Map(), QS = new Map(), QA = [], qaNext = 0;
-  var QCH = 16, QSCH = 200, QACH = 100, QSTEPS = [2, 7, 21, 60], LET = 'ABCDE';
+  var QCH = 16, QSCH = 200, QACH = 100, QSTEPS = [7, 30, 90], LET = 'ABCDE';
   var QMOT = ['', 'Não sabia', 'Esqueci', 'Li errado', 'Raciocínio errado', 'Fiquei entre duas', 'Questão mal feita'];
   var QCERT = ['', 'Sabia', 'Entre duas', 'Chutei'];
   var QV = { mode: (function () { try { return localStorage.getItem('cartoes-fsrs7-v1.qmode') || 'tema'; } catch (e) { return 'tema'; } })(), area: [], prova: [], tm: [], scope: [], n: 20, q: '', filt: '', shown: 60, pv: '', cha: '' };
@@ -2634,6 +2634,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     else { s.step++; if (s.step >= QSTEPS.length) s.done = true; }
     s.due = s.done ? 0 : qCap(dayStart(now) + QSTEPS[Math.min(s.step, QSTEPS.length - 1)] * 864e5, q);
     QS.set(q.id, s); pQS([q.id]);
+    if (QSS && QSS.kind === 'rev') { var t0 = dayStart(now); settings.qRevDay = { d: t0, n: (settings.qRevDay && settings.qRevDay.d === t0 ? settings.qRevDay.n : 0) + 1 }; pSettings(['qRevDay']); }
     var n = qaNext++, e = [q.id, now, ok ? 1 : 0, cert, pick, (!ok && cert === 2) ? 5 : 0, '', Math.round(secs || 0), 0];
     QA[n] = e; pQA([n]);
     return n;
@@ -2738,7 +2739,18 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (settings.qShuf === false || q.a.length < 3 || q.a.some(function (x) { return /anteriores|alternativas|\b[A-E] e [A-E]\b|\btodas\b|\bnenhuma\b/i.test(x); })) return idx;
     return shuffle(idx);
   }
-  function qDueAll() { return qMemo('due', Math.floor(Date.now() / 6e4), qDueAllRaw); }
+  // Revisão de questões tem limite por dia (Ajustes › Questões): o que passa fica para amanhã, as mais atrasadas primeiro.
+  function qRevDone() { var r = settings.qRevDay; return r && r.d === dayStart(Date.now()) ? r.n : 0; }
+  function qRevLeft() { return settings.qRevMax ? Math.max(0, settings.qRevMax - qRevDone()) : Infinity; }
+  function qDueAll() { qSchedMigrate(); var all = qDueFull(); return qRevLeft() < all.length ? all.slice(0, qRevLeft()) : all; }
+  function qDueFull() { return qMemo('due', Math.floor(Date.now() / 6e4) + '|' + qRevDone() + '|' + settings.qRevMax, qDueAllRaw); }
+  // Uma vez: as questões agendadas no esquema antigo (2/7/21/60 dias) passam para 7/30/90, contando da última resposta.
+  function qSchedMigrate() {
+    if (settings.qSchedV === 2 || !QS.size || !ready) return;
+    var ids = [], map = [0, 0, 1, 2];
+    QS.forEach(function (s0, id) { if (!s0 || s0.done || s0.step < 0) return; var q = Q.get(id); s0.step = map[Math.min(s0.step, 3)]; s0.due = q ? qCap(dayStart(s0.last || Date.now()) + QSTEPS[s0.step] * 864e5, q) : dayStart(s0.last || Date.now()) + QSTEPS[s0.step] * 864e5; ids.push(id); });
+    settings.qSchedV = 2; pSettings(['qSchedV']); if (ids.length) pQS(ids);
+  }
   function qDueAllRaw() {
     var now = Date.now(), out = [];
     Q.forEach(function (q) { if (q.bad) return; var s1 = QS.get(q.id); if (s1 && s1.n && !s1.done && s1.step >= 0 && s1.due <= now) out.push(q); });
@@ -2970,7 +2982,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var qs = []; Q.forEach(function (q) { if (!q.bad && qIsAI(q) && qAiTm(q) === k) qs.push(q); }); if (!qs.length) return null;
     qs.sort(function (a, b) { return qProva(a).localeCompare(qProva(b)) || (parseInt(a.nu, 10) || 0) - (parseInt(b.nu, 10) || 0); });
     var ids = new Set(qs.map(function (q) { return q.id; })), last = new Map();
-    QA.forEach(function (e, n) { if (e && e[5] !== 6 && ids.has(e[0])) last.set(e[0], n); });   // a resposta mais recente de cada questão
+    // A PRIMEIRA resposta de cada questão: é ela que mede se as questões são fáceis ou difíceis
+    // (acertar depois de revisar o erro não deixa a prova mais fácil).
+    QA.forEach(function (e, n) { if (e && e[5] !== 6 && ids.has(e[0]) && !last.has(e[0])) last.set(e[0], n); });
     var ok = 0, miss = []; last.forEach(function (n) { if (qMiss(QA[n])) miss.push(n); else ok++; });
     var n = last.size, need = Math.max(Math.min(10, qs.length), Math.min(5, qs.length)), p = n ? Math.round(ok / n * 100) : 0;
     var st = n < need ? 'few' : p >= settings.qAiHi ? 'hi' : p < settings.qAiLo ? 'lo' : 'mid';
@@ -2985,7 +2999,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   }
   function qAiRows(rows) {
     return rows.map(function (o) {
-      return '<div class="qaipr"><p class="small"><b>' + esc(o.k) + '</b> · ' + o.p + '% de acerto em ' + o.n + ' ' + plural(o.n, 'questão feita', 'questões feitas') + ' pela IA neste tema. ' +
+      return '<div class="qaipr"><p class="small"><b>' + esc(o.k) + '</b> · ' + o.p + '% de acerto na primeira tentativa, em ' + o.n + ' ' + plural(o.n, 'questão feita', 'questões feitas') + ' pela IA neste tema. ' +
         (o.st === 'hi' ? 'Parecem fáceis demais: questões de IA costumam ser mais óbvias que as da banca.' : 'Vale entender melhor os erros e treinar o mesmo ponto.') + '</p>' +
         '<button class="btn primary" data-act="qcopy" data-v="' + (o.st === 'hi' ? 'aihard' : 'ailow') + '" data-id="' + esc(o.k) + '">' + (o.st === 'hi' ? 'Copiar pedido de questões mais difíceis' : 'Copiar pedido: explicar melhor e fazer parecidas') + '</button></div>';
     }).join('');
@@ -3018,13 +3032,13 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var h;
     if (kind === 'aihard') {
       var n = Math.max(10, Math.min(30, o.qs.length));
-      h = 'QUESTÕES MAIS DIFÍCEIS\nAs questões abaixo, do tema ' + k + ', foram criadas por IA a partir dos meus materiais, e eu acertei ' + o.p + '% (' + o.ok + ' de ' + o.n + '). Provavelmente estão fáceis demais. Crie cerca de ' + n + ' questões NOVAS e MAIS DIFÍCEIS sobre este tema, no nível das provas de residência mais exigentes (USP, UNIFESP, ENARE):\n' +
+      h = 'QUESTÕES MAIS DIFÍCEIS\nAs questões abaixo, do tema ' + k + ', foram criadas por IA a partir dos meus materiais, e eu acertei ' + o.p + '% na primeira tentativa (' + o.ok + ' de ' + o.n + '). Provavelmente estão fáceis demais. Crie cerca de ' + n + ' questões NOVAS e MAIS DIFÍCEIS sobre este tema, no nível das provas de residência mais exigentes (USP, UNIFESP, ENARE):\n' +
         '* Casos clínicos com decisão (diagnóstico, próximo passo, conduta), não definição.\n* Apresentações menos típicas, dados que mudam a conduta, diferenciais próximos.\n* Alternativas erradas plausíveis: condutas que seriam certas em outro cenário, diagnósticos parecidos, a pegadinha clássica do tema.\n' +
         '* A correta não pode ser a mais longa nem a mais detalhada; gabarito equilibrado entre as letras.\n* Não repita nenhuma questão abaixo, nem mude só nomes, idades ou números delas.\n* Dê mais peso aos temas em que errei (marcados com ✗).\n' + numRule +
         '* Saída: um único CSV no bloco de código, com o cabeçalho do meu prompt.\n\n=== QUESTÕES QUE JÁ EXISTEM (' + o.qs.length + ') ===\n';
       o.qs.forEach(function (q) { var n2 = o.last.get(q.id); h += '\n' + qAiOne(q, n2 != null ? QA[n2] : null, false); });
     } else {
-      h = 'EXPLICAR MELHOR E TREINAR\nAs questões abaixo, do tema ' + k + ', foram criadas por IA a partir dos meus materiais, e eu acertei só ' + o.p + '% (' + o.ok + ' de ' + o.n + '). Faça duas coisas, num único CSV:\n\n' +
+      h = 'EXPLICAR MELHOR E TREINAR\nAs questões abaixo, do tema ' + k + ', foram criadas por IA a partir dos meus materiais, e eu acertei só ' + o.p + '% na primeira tentativa (' + o.ok + ' de ' + o.n + '). Faça duas coisas, num único CSV:\n\n' +
         '1) REESCREVA OS COMENTÁRIOS DAS QUESTÕES QUE ERREI, mais detalhados:\n* Repita EXATAMENTE Enunciado, alternativas, Gabarito, Banca, Ano e Numero de cada uma (o app reconhece a questão e só troca os comentários).\n' +
         '* Comentario (geral): o raciocínio passo a passo, em até cerca de 120 palavras: que dado do enunciado aponta para a resposta, por que a correta é a melhor e qual é a pegadinha.\n' +
         '* Comentario_A a Comentario_E: para cada alternativa errada, por que ela está errada de forma específica, em até cerca de 40 palavras. Capriche na que eu marquei, levando em conta o meu motivo. Na correta, deixe vazio.\n' +
@@ -3470,9 +3484,10 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var L = qLists();
     var filt = !!(QV.area.length || QV.prova.length || QV.tm.length || QV.scope.length);
     // Topo: revisão do dia sozinha; depois a escolha entre montar por tema ou ir direto a uma prova.
-    var dueAll = qDueAll(), PV = qProvas(), md = QV.mode === 'prova' ? 'prova' : 'tema';
+    qSchedMigrate();
+    var dueAll = qDueAll(), dueRest = qDueFull().length - dueAll.length, PV = qProvas(), md = QV.mode === 'prova' ? 'prova' : 'tema';
     h += '<div class="panel"><div class="qgrid">' +
-      (dueAll.length ? '<button class="btn primary show qgo qwide" data-act="qstart" data-v="rev"><span>Revisar erros de hoje</span><span class="chip">' + dueAll.length + '</span></button>' : '<p class="small muted qwide">Nenhum erro para revisar hoje.</p>') + '</div>' +
+      (dueAll.length ? '<button class="btn primary show qgo qwide" data-act="qstart" data-v="rev"><span>Revisar erros de hoje</span><span class="chip">' + dueAll.length + '</span></button>' + (dueRest ? '<p class="small muted qwide">Mais ' + dueRest + ' ficam para os próximos dias (limite de ' + settings.qRevMax + ' por dia).</p>' : '') : '<p class="small muted qwide">' + (dueRest ? 'Limite de revisões de hoje atingido. Mais ' + dueRest + ' nos próximos dias.' : 'Nenhum erro para revisar hoje.') + '</p>') + '</div>' +
       '<div class="seg qmode"><button data-act="qmode" data-v="tema" aria-pressed="' + (md === 'tema') + '">Por tema</button><button data-act="qmode" data-v="prova" aria-pressed="' + (md === 'prova') + '">Por prova</button></div>';
     var nSel = md === 'tema' ? QV.area.length + QV.tm.length : QV.prova.length;
     var goBtns = (nSel ? '<p class="small">Marcadas: ' + esc(qFDesc()) + ' · <button class="linkbtn" data-act="qclear">limpar</button></p>' : '') +
@@ -3536,9 +3551,10 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<button class="btn qwide" data-act="qcopy" data-v="temas">Copiar meus temas</button><button class="btn qwide" data-act="qexpall">Exportar todas as questões (.zip)</button></div>' +
       '<label class="ck"><input type="checkbox" id="qshuf"' + (settings.qShuf !== false ? ' checked' : '') + '><span>Embaralhar alternativas<br><span class="small muted">As letras originais continuam, para bater com o comentário.</span></span></label>' +
       '<label class="ck"><input type="checkbox" id="qtimer"' + (settings.qTimer !== false ? ' checked' : '') + '><span>Mostrar cronômetro<br><span class="small muted">Tempo da questão e da sessão. O tempo é guardado mesmo desligado.</span></span></label>' +
+      '<label class="f"><span class="lab">Revisões de questão por dia</span><select id="qrevmax">' + [10, 15, 20, 30, 50, 0].map(function (x) { return '<option value="' + x + '"' + (settings.qRevMax === x ? ' selected' : '') + '>' + (x ? 'Até ' + x : 'Sem limite') + '</option>'; }).join('') + '</select><span class="small muted">Erradas voltam em 7, 30 e 90 dias. O que passar do limite fica para os próximos dias, começando pelas mais atrasadas.</span></label>' +
       '<div class="f"><span class="lab">Provas feitas pela IA: quando sugerir um pedido</span><div class="row" style="gap:10px"><label class="f" style="flex:1"><span class="small">Fáceis demais a partir de</span><select id="qaihi">' + [75, 80, 85, 90, 95].map(function (x) { return '<option value="' + x + '"' + (settings.qAiHi === x ? ' selected' : '') + '>' + x + '% de acerto</option>'; }).join('') + '</select></label>' +
       '<label class="f" style="flex:1"><span class="small">Explicar melhor abaixo de</span><select id="qailo">' + [40, 50, 60, 65, 70].map(function (x) { return '<option value="' + x + '"' + (settings.qAiLo === x ? ' selected' : '') + '>' + x + '% de acerto</option>'; }).join('') + '</select></label></div>' +
-      '<span class="small muted">Conta por tema, só as questões com banca começando por IA (de todas as provas da IA daquele tema), depois de pelo menos 10 feitas (ou todas, se o tema tiver menos).</span></div></div>';
+      '<span class="small muted">Conta por tema a primeira tentativa de cada questão, só as com banca começando por IA (de todas as provas da IA daquele tema), depois de pelo menos 10 feitas (ou todas, se o tema tiver menos).</span></div></div>';
     return h;
   }
   /* ----- Modo prova: relógio, sem gabarito até entregar, pode pular e voltar ----- */
@@ -4178,8 +4194,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       }
       case 'qtmkeep': settings.qTmKeep = true; pSettings(['qTmKeep']); render(); return true;
       case 'qhomerev':
-        var hd = [], hn = Date.now(); Q.forEach(function (q) { if (q.bad) return; var s1 = QS.get(q.id); if (s1 && s1.n && !s1.done && s1.step >= 0 && s1.due <= hn) hd.push(q); });
-        hd.sort(function (a, b) { return QS.get(a.id).due - QS.get(b.id).due; }); qStartIds(hd.map(function (q) { return q.id; }), 'rev'); return true;
+        qStartIds(qDueAll().map(function (q) { return q.id; }), 'rev'); return true;
       case 'qn': QV.n = +v; render(); return true;
       case 'qtopen': var TS = id === 'b' ? QB : QV; TS.open = TS.open || {}; TS.open[v] = !TS.open[v]; { var y1 = window.scrollY; render(); window.scrollTo(0, y1); } return true;
       case 'qinst': var IS = id === 'b' ? QB : QV; IS.iopen = IS.iopen || {}; IS.iopen[v] = !IS.iopen[v]; { var y2 = window.scrollY; render(); window.scrollTo(0, y2); } return true;
@@ -4347,6 +4362,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     else if (id === 'qm-pv') { QMK.pv = t.value; render(); }
     else if (id === 'qm-min') { QMK.min = t.value; }
     else if (id === 'qtimer') { settings.qTimer = t.checked; pSettings(['qTimer']); }
+    else if (id === 'qrevmax') { settings.qRevMax = +t.value; pSettings(['qRevMax']); }
     else if (id === 'qaihi' || id === 'qailo') { settings[id === 'qaihi' ? 'qAiHi' : 'qAiLo'] = +t.value; pSettings([id === 'qaihi' ? 'qAiHi' : 'qAiLo']); }
     else if (id === 'qmk') { QIMP.mk = t.checked; render(); }
     else if (id === 'qimp-dest') { QIMP.dest = t.value; }
@@ -4635,7 +4651,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     if (Q.size) {
       var qNow = Date.now(), qDue = [], qToday = 0, qT0 = dayStart(qNow);
-      Q.forEach(function (q) { if (q.bad) return; var s1 = QS.get(q.id); if (s1 && s1.n && !s1.done && s1.step >= 0 && s1.due <= qNow) qDue.push(q); });
+      qDue = qDueAll();
       QA.forEach(function (e) { if (e && e[1] >= qT0) qToday++; });
       var qErrNs = qErrEntries('new'), qErr = qErrNs.length;
       out += '<div class="panel qhome' + (qDue.length ? ' bk' : '') + '"><h2>Questões</h2>' +
@@ -5272,7 +5288,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '153 · 14/12';
+  var APPV = '154 · 15/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
