@@ -3009,21 +3009,24 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     // A PRIMEIRA resposta de cada questão: é ela que mede se as questões são fáceis ou difíceis
     // (acertar depois de revisar o erro não deixa a prova mais fácil).
     QA.forEach(function (e, n) { if (e && e[5] !== 6 && ids.has(e[0]) && !last.has(e[0])) last.set(e[0], n); });
+    // Pedido já feito para este tema: some até haver 10 questões novas respondidas depois dele, e a conta passa a olhar só elas.
+    var rq = settings.qAiReq && settings.qAiReq[k];
+    if (rq) last.forEach(function (n, id) { if (!(QA[n][1] > rq.at)) last.delete(id); });
     var ok = 0, miss = []; last.forEach(function (n) { if (qMiss(QA[n])) miss.push(n); else ok++; });
-    var n = last.size, need = Math.max(Math.min(10, qs.length), Math.min(5, qs.length)), p = n ? Math.round(ok / n * 100) : 0;
-    var st = n < need ? 'few' : p >= settings.qAiHi ? 'hi' : p < settings.qAiLo ? 'lo' : 'mid';
-    return { k: k, qs: qs, n: n, ok: ok, p: p, miss: miss.sort(function (a, b) { return a - b; }), last: last, st: st };
+    var n = last.size, need = rq ? 10 : Math.max(Math.min(10, qs.length), Math.min(5, qs.length)), p = n ? Math.round(ok / n * 100) : 0;
+    var st = n < need ? (rq ? 'wait' : 'few') : p >= settings.qAiHi ? 'hi' : p < settings.qAiLo ? 'lo' : 'mid';
+    return { k: k, qs: qs, n: n, ok: ok, p: p, miss: miss.sort(function (a, b) { return a - b; }), last: last, st: st, rq: rq };
   }
   // Todos os temas com questões da IA que estão fora da faixa (para a linha fixa na aba Questões).
   function qAiAll() {
-    return qMemo('aiall', settings.qAiHi + '|' + settings.qAiLo, function () {
+    return qMemo('aiall', settings.qAiHi + '|' + settings.qAiLo + '|' + JSON.stringify(settings.qAiReq || {}), function () {
       var ks = new Set(); Q.forEach(function (q) { if (!q.bad && qIsAI(q)) ks.add(qAiTm(q)); });
       return Array.from(ks).map(qAiStat).filter(function (o) { return o && (o.st === 'hi' || o.st === 'lo'); }).sort(function (a, b) { return a.k.localeCompare(b.k); });
     });
   }
   function qAiRows(rows) {
     return rows.map(function (o) {
-      return '<div class="qaipr"><p class="small"><b>' + esc(o.k) + '</b> · ' + o.p + '% de acerto na primeira tentativa, em ' + o.n + ' ' + plural(o.n, 'questão feita', 'questões feitas') + ' pela IA neste tema. ' +
+      return '<div class="qaipr"><p class="small"><b>' + esc(o.k) + '</b> · ' + o.p + '% de acerto na primeira tentativa, em ' + o.n + ' ' + plural(o.n, 'questão feita', 'questões feitas') + ' pela IA neste tema' + (o.rq ? ' depois do último pedido (' + new Date(o.rq.at).toLocaleDateString('pt-BR') + ')' : '') + '. ' +
         (o.st === 'hi' ? 'Parecem fáceis demais: questões de IA costumam ser mais óbvias que as da banca.' : 'Vale entender melhor os erros e treinar o mesmo ponto.') + '</p>' +
         '<button class="btn primary" data-act="qcopy" data-v="' + (o.st === 'hi' ? 'aihard' : 'ailow') + '" data-id="' + esc(o.k) + '">' + (o.st === 'hi' ? 'Copiar pedido de questões mais difíceis' : 'Copiar pedido: explicar melhor e fazer parecidas') + '</button></div>';
     }).join('');
@@ -4122,10 +4125,18 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       return saveFile('erros-questoes-' + stamp() + '.zip', makeZip(files), 'application/zip').then(function (ok) { if (ok) { qMarkCopied(); toast('.zip salvo com ' + (files.length - 1) + ' ' + plural(files.length - 1, 'imagem', 'imagens') + '. Mande para a IA junto com o prompt'); render(); } });
     }, function () { toast('Não consegui ler as imagens'); });
   }
+  function qAiMarkReq() {
+    if (!editing2 || (editing2.kind !== 'aihard' && editing2.kind !== 'ailow')) return false;
+    var R = settings.qAiReq = Object.assign({}, settings.qAiReq || {}); R[editing2.per] = { at: Date.now(), k: editing2.kind }; pSettings(['qAiReq']); return true;
+  }
   function qCopyDo(save) {
     var txt = qCopyText();
-    if (save) { saveFile((editing2.kind === 'flag' ? 'cartoes-marcados-' : editing2.kind === 'leech' ? 'cartoes-problema-' : editing2.kind === 'warn' ? 'avisos-questoes-' : editing2.kind === 'aihard' ? 'questoes-mais-dificeis-' : editing2.kind === 'bad' ? 'corrigir-mal-feitas-' : editing2.kind === 'ailow' ? 'explicar-erros-' : editing2.kind === 'prompt' ? 'prompt-' + editing2.per + '-' : editing2.kind === 'temas' ? 'meus-temas-' : 'erros-questoes-') + stamp() + '.txt', txt, 'text/plain').then(function (ok) { if (ok) { qMarkCopied(); render(); } }); return; }
-    var done = function () { qMarkCopied(); toast('Copiado. Agora é só colar na IA'); render(); };
+    if (save) { saveFile((editing2.kind === 'flag' ? 'cartoes-marcados-' : editing2.kind === 'leech' ? 'cartoes-problema-' : editing2.kind === 'warn' ? 'avisos-questoes-' : editing2.kind === 'aihard' ? 'questoes-mais-dificeis-' : editing2.kind === 'bad' ? 'corrigir-mal-feitas-' : editing2.kind === 'ailow' ? 'explicar-erros-' : editing2.kind === 'prompt' ? 'prompt-' + editing2.per + '-' : editing2.kind === 'temas' ? 'meus-temas-' : 'erros-questoes-') + stamp() + '.txt', txt, 'text/plain').then(function (ok) { if (ok) { qMarkCopied(); qAiMarkReq(); render(); } }); return; }
+    var done = function () {
+      qMarkCopied();
+      if (qAiMarkReq()) { toast('Copiado. ' + editing2.per + ' sai da lista até você fazer 10 questões novas desse tema'); render(); return; }
+      toast('Copiado. Agora é só colar na IA'); render();
+    };
     var fallback = function () { var el = document.getElementById('qcopytxt'); if (el) { el.focus(); el.select(); try { if (document.execCommand('copy')) { done(); return; } } catch (e) {} } toast('Não deu para copiar direto: o texto ficou selecionado, use Copiar do celular'); };
     try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, fallback); else fallback(); } catch (e) { fallback(); }
   }
@@ -5324,7 +5335,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '158 · 16/12';
+  var APPV = '159 · 16/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
