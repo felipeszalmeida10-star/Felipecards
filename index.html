@@ -2305,52 +2305,71 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var ext = /png/.test(mime) ? 'png' : /webp/.test(mime) ? 'webp' : /gif/.test(mime) ? 'gif' : 'jpg';
     return { bytes: b, ext: ext };
   }
+  // .zip: lê só as mídias dos cartões exportados, uma de cada vez (antes baixava a coleção inteira de uma vez e o iPhone travava),
+  // mostra o progresso, avisa qualquer erro e entrega um botão Baixar (um toque seu garante o download no iPhone).
+  var EXPZ = { busy: false, med: true, ready: null };
+  function readMedia(key) {
+    return rawGet(key).then(function (o) {
+      if (!o) return null; if (o.d) return o.d; if (!o.n) return null;
+      var out = [], i = 0;
+      var next = function () { if (i >= o.n) return Promise.resolve(out.join('')); return rawGet(key + '~' + (i++)).then(function (x) { if (!x || typeof x.s !== 'string') throw new Error('pedaço faltando'); out.push(x.s); return next(); }); };
+      return next();
+    });
+  }
+  function withTimeout(p, ms) { return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('demorou demais')); }, ms); })]); }
   function exportZip() {
+    if (EXPZ.busy) { toast('O .zip ainda está sendo montado…'); return; }
     var rows = [];
     cards.forEach(function (c) { if (matchFilter(c, EXPSEL)) rows.push(c); });
-    rows = expDedupe(rows); var nIoX = rows.nIo;
+    rows = expDedupe(rows);
     if (!rows.length) { toast('Nenhum cartão para exportar'); return; }
     rows.sort(function (a, b) {
       var da = deck(dk(a)), db = deck(dk(b)), ga = da ? settings.groups.indexOf(group(da.gid)) : 0, gb = db ? settings.groups.indexOf(group(db.gid)) : 0;
       return ga - gb || settings.decks.indexOf(da) - settings.decks.indexOf(db) || ord(a) - ord(b) || a.id - b.id;
     });
-    toast('Preparando .zip…');
-    allImages().then(function (imgs) {
-      var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }, files = [], nImg = 0, used = {}, nExt = 0;
-      var lines = ['"Frente","Verso","Extra","Fonte","Grupo","Baralho","Imagem_frente","Imagem_verso","Midia_frente","Midia_verso"'], nAud = 0, audJobs = [];
-      rows.forEach(function (c, i) {
-        var d = deck(dk(c)), g = d ? group(d.gid) : null, names = { f: '', b: '' };
-        ['f', 'b'].forEach(function (side) {
-          if (!c['h' + side]) return;
-          var o = imgs[c.id + '_' + side], x = o && o.d ? dataUrlBytes(o.d) : null; if (!x) { if (o && o.u) nExt++; return; }
-          var nm = 'cartao' + (i + 1) + '_' + (side === 'f' ? 'frente' : 'verso') + '.' + x.ext;
-          if (used[nm]) return; used[nm] = 1; names[side] = nm; files.push({ name: 'img/' + nm, data: x.bytes }); nImg++;
-        });
-        var an = { af: '', ab: '' };
-        ['af', 'ab'].forEach(function (sd) { if (c[sd]) { an[sd] = 'cartao' + (i + 1) + '_' + (sd === 'af' ? 'frente' : 'verso') + '_midia'; audJobs.push([c.id + '_' + sd, an, sd]); } });
-        lines.push({ c: c, cells: [q(c.f), q(c.b), q(c.x), q(c.src), q(g ? g.name : ''), q(d ? d.name : ''), q(names.f), q(names.b)], an: an });
-      });
-      var chain = Promise.resolve();
-      audJobs.forEach(function (j) {
-        chain = chain.then(function () { return getAudio(j[0]).then(function (du) {
-          var x = du ? dataUrlBytes(du) : null; if (!x) { j[1][j[2]] = ''; return; }
-          var mt = /^data:([^;,]+)/.exec(du), ext = mt ? (Object.keys(AUDEXT).filter(function (k) { return AUDEXT[k] === mt[1]; })[0] || 'mp3') : 'mp3';
-          j[1][j[2]] += '.' + ext; files.push({ name: 'midia/' + j[1][j[2]], data: x.bytes }); nAud++;
-        }); });
-      });
-      return chain.then(function () {
-      lines = lines.map(function (L) { return typeof L === 'string' ? L : L.cells.concat([q(L.an.af), q(L.an.ab)]).join(','); });
-      files.unshift({ name: 'cards.csv', data: new TextEncoder().encode('﻿' + lines.join('\r\n') + '\r\n') });
+    if (EXPZ.ready) { try { URL.revokeObjectURL(EXPZ.ready.url); } catch (e) {} EXPZ.ready = null; }
+    EXPZ.busy = true; render();
+    var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }, files = [], nImg = 0, nAud = 0, nExt = 0, nFail = 0, bytes = 0;
+    var lines = [], jobs = [];
+    rows.forEach(function (c, i) {
+      var d = deck(dk(c)), g = d ? group(d.gid) : null, L = { cells: [q(c.f), q(c.b), q(c.x), q(c.src), q(g ? g.name : ''), q(d ? d.name : '')], nm: { f: '', b: '', af: '', ab: '' } };
+      ['f', 'b'].forEach(function (sd) { if (c['h' + sd]) jobs.push({ img: true, key: c.id + '_' + sd, L: L, sd: sd, base: 'cartao' + (i + 1) + '_' + (sd === 'f' ? 'frente' : 'verso') }); });
+      if (EXPZ.med) ['af', 'ab'].forEach(function (sd) { if (c[sd]) jobs.push({ img: false, key: c.id + '_' + sd, L: L, sd: sd, base: 'cartao' + (i + 1) + '_' + (sd === 'af' ? 'frente' : 'verso') + '_midia' }); });
+      lines.push(L);
+    });
+    var done = 0, total = jobs.length, lastT = 0;
+    var prog = function () { var t = Date.now(); if (t - lastT > 700 || done === total) { lastT = t; toast('Montando .zip: ' + done + '/' + total + ' mídias (' + Math.round(bytes / 1048576) + ' MB)…'); } };
+    toast(total ? 'Montando .zip: 0/' + total + ' mídias…' : 'Montando .zip…');
+    var one = function (j) {   // imagem
+      return withTimeout(rawGet(j.key).then(function (o) { if (o && !o.d && o.u) { nExt++; return null; } return o && o.d ? o.d : null; }), 90000).then(function (du) {
+        var x = du ? dataUrlBytes(du) : null; du = null;
+        if (!x) { if (!j.img) nFail++; return; }
+        var nm = j.base + '.' + x.ext;
+        files.push({ name: 'img/' + nm, data: x.bytes }); bytes += x.bytes.length; j.L.nm[j.sd] = nm; nImg++;
+      }, function () { nFail++; }).then(function () { done++; prog(); });
+    };
+    // imagens: 4 ao mesmo tempo; áudios e vídeos: um por vez (são grandes)
+    var imgJobs = jobs.filter(function (j) { return j.img; }), medJobs = jobs.filter(function (j) { return !j.img; });
+    var runList = function (list, par) { var k = 0; var w = function () { if (k >= list.length) return Promise.resolve(); var j = list[k++]; return (j.img ? one(j) : worker1(j)).then(w); }; var ws = []; for (var n = 0; n < par; n++) ws.push(w()); return Promise.all(ws); };
+    var worker1 = function (j) { return withTimeout(readMedia(j.key), 180000).then(function (du) { if (du) { var mt = /^data:([^;,]+)/.exec(du); j.mext = mt ? (Object.keys(AUDEXT).filter(function (k) { return AUDEXT[k] === mt[1]; })[0] || 'mp3') : 'mp3'; var x = dataUrlBytes(du); du = null; if (x) { var nm = j.base + '.' + j.mext; files.push({ name: 'midia/' + nm, data: x.bytes }); bytes += x.bytes.length; j.L.nm[j.sd] = nm; nAud++; return; } } nFail++; }, function () { nFail++; }).then(function () { done++; prog(); }); };
+    runList(imgJobs, 4).then(function () { return runList(medJobs, 1); }).then(function () {
+      var csv = ['"Frente","Verso","Extra","Fonte","Grupo","Baralho","Imagem_frente","Imagem_verso","Midia_frente","Midia_verso"'].concat(lines.map(function (L) { return L.cells.concat([q(L.nm.f), q(L.nm.b), q(L.nm.af), q(L.nm.ab)]).join(','); }));
+      files.unshift({ name: 'cards.csv', data: new TextEncoder().encode('﻿' + csv.join('\r\n') + '\r\n') });
       var label = 'todos';
       if (EXPSEL === 'leech') label = 'cartoes-problema';
       else if (EXPSEL === 'flag') label = 'marcados';
       else if (EXPSEL) { var id = EXPSEL.slice(2); label = (EXPSEL.charAt(0) === 'd' ? (deck(id) || {}).name : (group(id) || {}).name) || 'selecao'; }
       label = norm(label).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cartoes';
-      return saveFile('cartoes-' + label + '-' + stamp() + '.zip', makeZip(files), 'application/zip').then(function (ok) {
-        if (ok) toast(rows.length + ' ' + plural(rows.length, 'cartão', 'cartões') + ', ' + nImg + ' ' + plural(nImg, 'imagem', 'imagens') + (nAud ? ' e ' + nAud + ' ' + plural(nAud, 'áudio/vídeo', 'áudios/vídeos') : '') + ' no .zip' + (nIoX ? ' · ' + nIoX + ' de oclusão de imagem ficam só no backup .json' : '') + (nExt ? '. Atenção: ' + nExt + ' ' + plural(nExt, 'imagem é só um link da internet e ficou', 'imagens são só links da internet e ficaram') + ' de fora' : ''));
-      });
-      });
-    }, function () { toast('Não consegui ler as imagens'); });
+      var name = 'cartoes-' + label + '-' + stamp() + '.zip', blob = makeZip(files); files = null;
+      var info = rows.length + ' ' + plural(rows.length, 'cartão', 'cartões') + ', ' + nImg + ' ' + plural(nImg, 'imagem', 'imagens') + (nAud ? ', ' + nAud + ' ' + plural(nAud, 'áudio/vídeo', 'áudios/vídeos') : '') + ' · ' + Math.max(1, Math.round(blob.size / 1048576)) + ' MB' +
+        (nFail ? ' · ' + nFail + ' ' + plural(nFail, 'mídia não pôde ser lida e ficou de fora', 'mídias não puderam ser lidas e ficaram de fora') : '') + (nExt ? ' · ' + nExt + ' por link (não vão no arquivo)' : '');
+      EXPZ.busy = false;
+      if (DLS) return saveFile(name, blob, 'application/zip').then(function (ok) { if (ok) toast(info); render(); });
+      EXPZ.ready = { url: URL.createObjectURL(blob), name: name, info: info }; toast('.zip pronto: toque em Baixar'); render();
+    }).catch(function (e) {
+      EXPZ.busy = false; render();
+      toast('Não consegui montar o .zip (' + (e && e.message ? e.message : 'erro') + ')' + (EXPZ.med ? '. Tente desmarcar "Incluir áudios e vídeos".' : ''));
+    });
   }
   function buildDocs() {
     var m = new Map(); m.set('settings', clone(settings));
@@ -4364,6 +4383,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     else if (id === 'qm-pv') { QMK.pv = t.value; render(); }
     else if (id === 'qm-min') { QMK.min = t.value; }
     else if (id === 'qtimer') { settings.qTimer = t.checked; pSettings(['qTimer']); }
+    else if (id === 'expmed') { EXPZ.med = t.checked; }
     else if (id === 'qrevmax') { settings.qRevMax = +t.value; pSettings(['qRevMax']); }
     else if (id === 'qaihi' || id === 'qailo') { settings[id === 'qaihi' ? 'qAiHi' : 'qAiLo'] = +t.value; pSettings([id === 'qaihi' ? 'qAiHi' : 'qAiLo']); }
     else if (id === 'qmk') { QIMP.mk = t.checked; render(); }
@@ -5301,7 +5321,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '156 · 16/12';
+  var APPV = '157 · 16/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
@@ -5366,7 +5386,10 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         '<button class="btn" data-act="cancelrestore">Cancelar</button></div>';
     }
     h += '<label class="f"><span class="lab">Exportar cartões de</span>' + deckSelect('exp-sel', EXPSEL, true) + '</label>' +
-      '<button class="btn" data-act="expzip">Exportar com imagens (.zip)</button><p class="small muted">cards.csv (Frente, Verso, Extra, Fonte, Grupo, Baralho, imagens e mídias) + pastas img/ e midia/. Reimporta direto no app, recriando grupos e baralhos. Não leva histórico nem maestria (para isso, use o backup).</p>' +
+      '<label class="ck small"><input type="checkbox" id="expmed"' + (EXPZ.med ? ' checked' : '') + '><span>Incluir áudios e vídeos (deixa o .zip bem maior e mais lento)</span></label>' +
+      '<button class="btn" data-act="expzip"' + (EXPZ.busy ? ' disabled' : '') + '>' + (EXPZ.busy ? 'Montando o .zip…' : 'Exportar com imagens (.zip)') + '</button>' +
+      (EXPZ.ready ? '<div class="panel bk" style="margin:8px 0"><p class="small"><b>.zip pronto</b> · ' + esc(EXPZ.ready.info) + '</p><a class="btn primary" style="display:block;text-align:center;text-decoration:none" href="' + EXPZ.ready.url + '" download="' + esc(EXPZ.ready.name) + '">Baixar o .zip</a></div>' : '') +
+      '<p class="small muted">cards.csv (Frente, Verso, Extra, Fonte, Grupo, Baralho, imagens e mídias) + pastas img/ e midia/. Reimporta direto no app, recriando grupos e baralhos. Não leva histórico nem maestria (para isso, use o backup).</p>' +
       '<button class="btn" data-act="expcsv">Exportar só texto (.csv)</button><p class="small muted">Três colunas, separadas por ponto e vírgula: Frente;Verso;Extra.</p></div>';
     var bh = bootHist(), bavg = bh.length ? bh.reduce(function (a, b) { return a + b; }, 0) / bh.length : 0, sec1 = function (ms) { return String(Math.round(ms / 100) / 10).replace('.', ',') + ' s'; };
     h += fbPanel();
