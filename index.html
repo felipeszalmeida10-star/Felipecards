@@ -345,6 +345,7 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .06
 .mrow.deck .mbar { height: 5px; }
 .drow .nm { padding: 9px 2px; }
 .drow.prow .nm { font-weight: 600; }
+.ckpt { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 12px; padding-bottom: 12px; white-space: normal; }
 .subtg { background: none; border: 0; width: 26px; height: 40px; padding: 0; color: var(--muted); flex: none; margin-right: -6px; }
 .subtg .chv { display: inline-block; font-size: 20px; line-height: 1; transition: transform .25s ease; }
 .prow.open .subtg .chv { transform: rotate(90deg); }
@@ -1876,7 +1877,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var pm = prioMap(now);
     if (ST.mix) {
       due.sort(function (a, b) { return byPrio(a, b, pm) || rkOf(a.id) - rkOf(b.id); });
-      news.sort(function (a, b) { return byPrio(a, b, pm) || rkOf(a.id) - rkOf(b.id); });
+      if (ST.newOrd) { var drk0 = deckRank(); news.sort(function (a, b) { return byPrio(a, b, pm) || (drk0.get(dk(a)) || 0) - (drk0.get(dk(b)) || 0) || ord(a) - ord(b) || a.id - b.id; }); }   // escolheu 'na ordem dos baralhos' no checkpoint
+      else news.sort(function (a, b) { return byPrio(a, b, pm) || rkOf(a.id) - rkOf(b.id); });
     } else {
       due.sort(function (a, b) { return byPrio(a, b, pm) || a.st.due - b.st.due; });
       // Progressivo: baralho por baralho, na ordem em que aparecem (grupos e baralhos); dentro do baralho, a ordem dos cartões.
@@ -1910,7 +1912,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     return q;
   }
   function startStudy(scope, mix) {
-    ST.only = null; ST.cur = null; ST.undo = []; ST.rk = new Map(); ST.rd = null; ST.scope = scope; ST.mix = !!mix; ST.extra = null; view = 'study'; render();
+    ST.only = null; ST.cur = null; ST.undo = []; ST.rk = new Map(); ST.rd = null; ST.scope = scope; ST.mix = !!mix; ST.extra = null; ST.newOk = true; ST.ask = false; ST.newOrd = !!mix; view = 'study'; render();   // Estudar geral: revisões misturadas, novos na ordem (um baralho por vez)
   }
   // Reforço: cartões já estudados dos baralhos ligados às questões que você errou, os mais esquecidos primeiro.
   // Não mexe em nada sozinho: só quando você toca. O FSRS considera o tempo real desde a última revisão.
@@ -4797,6 +4799,17 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var q = ST.cur ? null : pickNext(), c = ST.cur;
     var top = '<div class="sbar"><button class="btn ghost" data-act="exit">← Sair</button>';
     if (!c) {
+      if (ST.ask && q.news.length) {
+        var rv = ST.rd ? ST.rd.done : 0, pref = settings.newPref === 'mix' ? 'mix' : 'ord';
+        var bt = function (v, lab, sub) { return '<button class="btn' + (v === pref ? ' primary' : '') + ' ckpt" data-act="newgo" data-v="' + v + '"><span>' + lab + '</span><span class="small" style="font-weight:400;opacity:.85">' + sub + '</span></button>'; };
+        return top + '<span></span><button class="btn ghost" data-act="undo"' + (ST.undo.length ? '' : ' disabled') + '>Desfazer</button></div>' +
+          '<div class="panel empty">' + (rv ? '<div class="okbig" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1>Revisões em dia!</h1><p class="muted">Você fez ' + rv + ' ' + plural(rv, 'revisão', 'revisões') + '. ' : '<h1>Nenhuma revisão para agora</h1><p class="muted">') +
+          'Quer seguir com os cartões novos? Hoje ainda cabem <b>' + q.news.length + '</b>.</p>' +
+          '<div style="display:flex;flex-direction:column;gap:10px;max-width:420px;margin:0 auto">' +
+          bt('ord', 'Novos na ordem dos baralhos', 'Do começo de cada baralho, um baralho por vez') +
+          bt('mix', 'Novos misturados', 'Embaralhados entre todos os baralhos marcados') +
+          '<button class="btn ghost" data-act="exit">Parar por agora</button></div></div>';
+      }
       if (ST.rd && ST.rd.done > 0) return summaryHtml(q);
       var head = top + '<span></span><button class="btn ghost" data-act="undo"' + (ST.undo.length ? '' : ' disabled') + '>Desfazer</button></div>';
       return head + '<div class="panel empty">' + (ST.extra === 'ahead' ? '' : '<div class="okbig" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>') + '<h1>' + (ST.extra === 'ahead' ? 'Nada mais para adiantar' : 'Tudo em dia!') + '</h1><p class="muted">Você terminou os cartões previstos para agora em <b>' + esc(scopeLabel()) + '</b>.' +
@@ -5288,7 +5301,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '154 · 15/12';
+  var APPV = '156 · 16/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
@@ -6061,6 +6074,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (act.charAt(0) === 'q' && qClick(act, t, id, v)) return;
     switch (act) {
       case 'nav': var wasStudy = view === 'study'; ST.cur = null; go(v); if (wasStudy && v === 'home') setTimeout(maybeAutoOpt, 500); break;
+      case 'newgo': ST.newOk = true; ST.ask = false; ST.newOrd = v === 'ord'; ST.rd = null; if (settings.newPref !== v) { settings.newPref = v; pSettings(['newPref']); } render(); window.scrollTo(0, 0); break;
       case 'studyall': if (studySet().size) startStudy(studyScope(), true); break;   // o Estudar geral sempre mistura tudo
       case 'studyd': startStudy(new Set(withKids(id)), settings.order === 'rand'); break;
       case 'mix': if (UI.sel.size) startStudy(new Set(UI.sel), true); break;
