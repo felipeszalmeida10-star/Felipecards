@@ -2308,14 +2308,17 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   // .zip: lê só as mídias dos cartões exportados, uma de cada vez (antes baixava a coleção inteira de uma vez e o iPhone travava),
   // mostra o progresso, avisa qualquer erro e entrega um botão Baixar (um toque seu garante o download no iPhone).
   var EXPZ = { busy: false, med: true, ready: null };
-  function readMedia(key) {
+  // Vídeo/áudio no Firebase fica em vários pedaços: baixa 6 por vez e avisa o andamento (onPart).
+  function readMedia(key, onPart) {
     return rawGet(key).then(function (o) {
       if (!o) return null; if (o.d) return o.d; if (!o.n) return null;
-      var out = [], i = 0;
-      var next = function () { if (i >= o.n) return Promise.resolve(out.join('')); return rawGet(key + '~' + (i++)).then(function (x) { if (!x || typeof x.s !== 'string') throw new Error('pedaço faltando'); out.push(x.s); return next(); }); };
-      return next();
+      var out = new Array(o.n), i = 0, got = 0;
+      var w = function () { if (i >= o.n) return Promise.resolve(); var k = i++; return rawGet(key + '~' + k).then(function (x) { if (!x || typeof x.s !== 'string') throw new Error('pedaço faltando'); out[k] = x.s; got++; if (onPart) onPart(got, o.n); return w(); }); };
+      var ws = []; for (var n = 0; n < Math.min(6, o.n); n++) ws.push(w());
+      return Promise.all(ws).then(function () { return out.join(''); });
     });
   }
+  function expProg(txt) { EXPZ.txt = txt; var el = document.getElementById('expzprog'); if (el) el.textContent = txt; }
   function withTimeout(p, ms) { return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('demorou demais')); }, ms); })]); }
   function exportZip() {
     if (EXPZ.busy) { toast('O .zip ainda está sendo montado…'); return; }
@@ -2328,7 +2331,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       return ga - gb || settings.decks.indexOf(da) - settings.decks.indexOf(db) || ord(a) - ord(b) || a.id - b.id;
     });
     if (EXPZ.ready) { try { URL.revokeObjectURL(EXPZ.ready.url); } catch (e) {} EXPZ.ready = null; }
-    EXPZ.busy = true; render();
+    EXPZ.busy = true; EXPZ.txt = 'Começando…'; render();
     var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }, files = [], nImg = 0, nAud = 0, nExt = 0, nFail = 0, bytes = 0;
     var lines = [], jobs = [];
     rows.forEach(function (c, i) {
@@ -2338,8 +2341,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       lines.push(L);
     });
     var done = 0, total = jobs.length, lastT = 0;
-    var prog = function () { var t = Date.now(); if (t - lastT > 700 || done === total) { lastT = t; toast('Montando .zip: ' + done + '/' + total + ' mídias (' + Math.round(bytes / 1048576) + ' MB)…'); } };
-    toast(total ? 'Montando .zip: 0/' + total + ' mídias…' : 'Montando .zip…');
+    var prog = function (sub) { expProg((done >= total ? 'Juntando os arquivos…' : 'Lendo mídia ' + Math.min(done + 1, total) + ' de ' + total + (sub ? ' · ' + sub : '')) + ' · ' + Math.round(bytes / 1048576) + ' MB até agora'); };
+    prog();
     var one = function (j) {   // imagem
       return withTimeout(rawGet(j.key).then(function (o) { if (o && !o.d && o.u) { nExt++; return null; } return o && o.d ? o.d : null; }), 90000).then(function (du) {
         var x = du ? dataUrlBytes(du) : null; du = null;
@@ -2351,7 +2354,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     // imagens: 4 ao mesmo tempo; áudios e vídeos: um por vez (são grandes)
     var imgJobs = jobs.filter(function (j) { return j.img; }), medJobs = jobs.filter(function (j) { return !j.img; });
     var runList = function (list, par) { var k = 0; var w = function () { if (k >= list.length) return Promise.resolve(); var j = list[k++]; return (j.img ? one(j) : worker1(j)).then(w); }; var ws = []; for (var n = 0; n < par; n++) ws.push(w()); return Promise.all(ws); };
-    var worker1 = function (j) { return withTimeout(readMedia(j.key), 180000).then(function (du) { if (du) { var mt = /^data:([^;,]+)/.exec(du); j.mext = mt ? (Object.keys(AUDEXT).filter(function (k) { return AUDEXT[k] === mt[1]; })[0] || 'mp3') : 'mp3'; var x = dataUrlBytes(du); du = null; if (x) { var nm = j.base + '.' + j.mext; files.push({ name: 'midia/' + nm, data: x.bytes }); bytes += x.bytes.length; j.L.nm[j.sd] = nm; nAud++; return; } } nFail++; }, function () { nFail++; }).then(function () { done++; prog(); }); };
+    var worker1 = function (j) { prog('vídeo/áudio'); return withTimeout(readMedia(j.key, function (a, b) { prog('vídeo/áudio, parte ' + a + ' de ' + b); }), 300000).then(function (du) { if (du) { var mt = /^data:([^;,]+)/.exec(du); j.mext = mt ? (Object.keys(AUDEXT).filter(function (k) { return AUDEXT[k] === mt[1]; })[0] || 'mp3') : 'mp3'; var x = dataUrlBytes(du); du = null; if (x) { var nm = j.base + '.' + j.mext; files.push({ name: 'midia/' + nm, data: x.bytes }); bytes += x.bytes.length; j.L.nm[j.sd] = nm; nAud++; return; } } nFail++; }, function () { nFail++; }).then(function () { done++; prog(); }); };
     runList(imgJobs, 4).then(function () { return runList(medJobs, 1); }).then(function () {
       var csv = ['"Frente","Verso","Extra","Fonte","Grupo","Baralho","Imagem_frente","Imagem_verso","Midia_frente","Midia_verso"'].concat(lines.map(function (L) { return L.cells.concat([q(L.nm.f), q(L.nm.b), q(L.nm.af), q(L.nm.ab)]).join(','); }));
       files.unshift({ name: 'cards.csv', data: new TextEncoder().encode('﻿' + csv.join('\r\n') + '\r\n') });
@@ -5321,7 +5324,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '157 · 16/12';
+  var APPV = '158 · 16/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
@@ -5388,6 +5391,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     h += '<label class="f"><span class="lab">Exportar cartões de</span>' + deckSelect('exp-sel', EXPSEL, true) + '</label>' +
       '<label class="ck small"><input type="checkbox" id="expmed"' + (EXPZ.med ? ' checked' : '') + '><span>Incluir áudios e vídeos (deixa o .zip bem maior e mais lento)</span></label>' +
       '<button class="btn" data-act="expzip"' + (EXPZ.busy ? ' disabled' : '') + '>' + (EXPZ.busy ? 'Montando o .zip…' : 'Exportar com imagens (.zip)') + '</button>' +
+      (EXPZ.busy ? '<div class="panel bk" style="margin:8px 0"><p class="small"><b>Montando o .zip</b></p><p class="small" id="expzprog">' + esc(EXPZ.txt || 'Começando…') + '</p><p class="small muted">Deixe o app aberto nesta tela até aparecer o botão Baixar: se sair do app, o iPhone pode interromper. Vídeos demoram mais.</p></div>' : '') +
       (EXPZ.ready ? '<div class="panel bk" style="margin:8px 0"><p class="small"><b>.zip pronto</b> · ' + esc(EXPZ.ready.info) + '</p><a class="btn primary" style="display:block;text-align:center;text-decoration:none" href="' + EXPZ.ready.url + '" download="' + esc(EXPZ.ready.name) + '">Baixar o .zip</a></div>' : '') +
       '<p class="small muted">cards.csv (Frente, Verso, Extra, Fonte, Grupo, Baralho, imagens e mídias) + pastas img/ e midia/. Reimporta direto no app, recriando grupos e baralhos. Não leva histórico nem maestria (para isso, use o backup).</p>' +
       '<button class="btn" data-act="expcsv">Exportar só texto (.csv)</button><p class="small muted">Três colunas, separadas por ponto e vírgula: Frente;Verso;Extra.</p></div>';
