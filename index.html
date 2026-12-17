@@ -349,6 +349,10 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .06
 .subtg { background: none; border: 0; width: 26px; height: 40px; padding: 0; color: var(--muted); flex: none; margin-right: -6px; }
 .subtg .chv { display: inline-block; font-size: 20px; line-height: 1; transition: transform .25s ease; }
 .prow.open .subtg .chv { transform: rotate(90deg); }
+.duprow { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 10px 2px; color: var(--fg); font: inherit; font-size: 15px; cursor: pointer; }
+.dupc { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; display: flex; flex-direction: column; gap: 2px; }
+.dupc .cimg { max-width: 100%; max-height: 220px; object-fit: contain; border-radius: 8px; margin-top: 4px; }
+.dupc .btn { align-self: flex-start; margin-top: 8px; }
 .subpick { max-height: 46vh; overflow-y: auto; margin: 4px -4px; padding: 0 4px; -webkit-overflow-scrolling: touch; }
 .subpick .ck { padding: 7px 0; }
 .subpick .sph { margin: 10px 0 2px; text-transform: uppercase; letter-spacing: .04em; font-size: 12px; }
@@ -3196,27 +3200,32 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     });
     return chain.then(function () { pBulk([p]); deleteCards(others.filter(function (o) { return cards.has(o.id); })); return others.length; });
   }
+  // Lista compacta: um grupo por linha. Tocando, abre só aquele grupo, com os cartões completos (texto, imagem e vídeo) para comparar.
   function dupsHtml() {
-    var G = DUPS.list || [], ok = G.filter(function (g) { return !g.conflict; }), SQ = DUPS.sq || [];
-    var line = function (c, i, g) { var n = g.rc[c.id] || 0, md = [c.hf || c.hb ? '🖼 imagem' : '', c.af || c.ab ? '🎬 mídia' : ''].filter(Boolean).join(' · ');
-      return '<p class="small' + (i ? ' muted' : '') + '">' + (i ? 'Sai: ' : '<b>Fica:</b> ') + esc(deckPath(dk(c))) + ' · ' + n + ' ' + plural(n, 'revisão', 'revisões') + (md ? ' · ' + md : '') + '</p>'; };
-    return '<div class="row between"><h2>Cartões repetidos</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
-      (!G.length ? '<p class="small muted">Nenhum cartão idêntico (mesma frente e mesmo verso).' + (SQ.length ? ' Mas há perguntas repetidas com resposta escrita de outro jeito, abaixo.' : '') + '</p>' :
-      '<p class="small muted">Mesma frente e mesmo verso. Ao juntar, <b>fica o que tem mais revisões</b> (o histórico continua valendo) e ele recebe as imagens e os vídeos que só o outro tinha. O outro é apagado.</p>' +
-      (ok.length > 1 ? '<button class="btn primary" data-act="qdupall"' + (DUPS.busy ? ' disabled' : '') + '>' + (DUPS.busy ? 'Juntando…' : 'Juntar todos os ' + ok.length + ' grupos') + '</button>' : '') +
-      '<div class="subpick" style="max-height:56vh">' + G.slice(0, 60).map(function (g, gi) {
-        return '<div class="qwtrow"><p class="small"><b>' + esc(plain(g.cards[0].f).replace(/\s+/g, ' ').slice(0, 140)) + '</b></p>' + g.cards.map(function (c, i) { return line(c, i, g); }).join('') +
-          (g.conflict ? '<p class="small" style="color:var(--danger)">Mais de um tem imagem ou vídeo no mesmo lado: podem ser mídias diferentes (ex.: dois ECGs). Confira antes; ao juntar, fica só a do principal.</p>' : '') +
-          '<button class="btn sm" data-act="qdupone" data-v="' + gi + '"' + (DUPS.busy ? ' disabled' : '') + '>' + (g.conflict ? 'Juntar mesmo assim' : 'Juntar') + '</button></div>';
-      }).join('') + (G.length > 60 ? '<p class="small muted">e mais ' + (G.length - 60) + ' grupos.</p>' : '') + '</div>') +
-      (SQ.length ? '<h2 style="margin-top:14px">Mesma pergunta, resposta diferente (' + SQ.length + ')</h2><p class="small muted">Escolha com qual <b>texto</b> ficar: o cartão fica com esse texto, imagem, baralho e posição, e com o <b>histórico</b> do que tem mais revisões. Os outros são apagados. Se forem cartões diferentes de propósito, toque em "São diferentes".</p>' +
-        '<div class="subpick" style="max-height:56vh">' + SQ.slice(0, 60).map(function (g, gi) {
-          return '<div class="qwtrow"><p class="small"><b>' + esc(plain(g.cards[0].f).replace(/\s+/g, ' ').slice(0, 140)) + '</b></p>' + g.cards.map(function (c, ci) {
-            var n = g.rc[c.id] || 0, b = plain(c.b).replace(/\s+/g, ' ');
-            return '<div style="border-left:3px solid var(--line);padding:4px 0 4px 10px;margin:4px 0"><p class="small">' + esc(b.length > 220 ? b.slice(0, 220) + '…' : b) + '</p><p class="small muted">' + esc(deckPath(dk(c))) + ' · ' + n + ' ' + plural(n, 'revisão', 'revisões') + (c.hb || c.ab ? ' · com imagem/mídia no verso' : '') + '</p>' +
-              '<button class="btn sm" data-act="qdupkeep" data-v="' + gi + ':' + ci + '"' + (DUPS.busy ? ' disabled' : '') + '>Ficar com este</button></div>';
-          }).join('') + '<button class="btn ghost sm" data-act="qdupign" data-v="' + gi + '">São diferentes (não mostrar de novo)</button></div>';
-        }).join('') + '</div>' : '');
+    var G = DUPS.list || [], SQ = DUPS.sq || [], ok = G.filter(function (g) { return !g.conflict; }), B = DUPS.busy ? ' disabled' : '';
+    var head = '<div class="row between"><h2>Cartões repetidos</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>';
+    var op = DUPS.open, g = op ? (op.t === 'id' ? G : SQ)[op.i] : null;
+    if (g) {
+      var n0 = function (c) { return g.rc[c.id] || 0; };
+      var side = function (lab, txt, im, md) { return '<p class="small muted" style="margin:8px 0 2px">' + lab + '</p><div class="dupt">' + fmt(txt || '') + '</div>' + (im ? imgTag(im) : '') + (md ? audTag(md) : ''); };
+      return head + '<button class="btn ghost sm" data-act="qdupback">‹ Voltar à lista</button>' +
+        '<p class="small" style="margin-top:8px">' + (op.t === 'id' ? 'Frente e verso iguais.' + (g.conflict ? ' <span style="color:var(--danger)">Mais de um tem imagem ou vídeo no mesmo lado: compare antes.</span>' : '') : 'Mesma pergunta, resposta escrita de outro jeito.') +
+        ' Escolha com qual ficar: o cartão fica com o <b>texto, imagem, vídeo, baralho e posição</b> do escolhido, e com o <b>histórico</b> do que tem mais revisões. Os outros são apagados.</p>' +
+        '<div class="subpick" style="max-height:62vh">' + g.cards.map(function (c, ci) {
+          return '<div class="dupc"><p class="small"><b>' + esc(deckPath(dk(c))) + '</b> · ' + n0(c) + ' ' + plural(n0(c), 'revisão', 'revisões') + (ci === 0 && n0(c) ? ' · <span style="color:var(--accent)">histórico fica deste</span>' : '') + '</p>' +
+            side('Frente', c.f, c.hf ? c.id + '_f' : '', c.af ? c.id + '_af' : '') + side('Verso', c.b, c.hb ? c.id + '_b' : '', c.ab ? c.id + '_ab' : '') +
+            (c.x ? '<p class="small muted" style="margin:8px 0 2px">Extra</p><div class="dupt small">' + fmt(c.x) + '</div>' : '') + (c.src ? '<p class="small muted">Fonte: ' + esc(c.src) + '</p>' : '') +
+            '<button class="btn primary sm" data-act="qdupkeep" data-v="' + op.t + ':' + op.i + ':' + ci + '"' + B + '>Ficar com este</button></div>';
+        }).join('') + '</div>' +
+        (op.t === 'sq' ? '<button class="btn ghost sm" data-act="qdupign" data-v="' + op.i + '"' + B + '>São diferentes (não mostrar de novo)</button>' : '');
+    }
+    var row = function (t, gg, i) { var f = plain(gg.cards[0].f).replace(/\s+/g, ' '); return '<button class="duprow" data-act="qdupopen" data-v="' + t + ':' + i + '"><span>' + esc(f.length > 110 ? f.slice(0, 110) + '…' : f) + '</span><span class="small muted">' + gg.cards.length + ' cartões' + (gg.conflict ? ' · ⚠ mídias diferentes' : '') + ' ›</span></button>'; };
+    if (!G.length && !SQ.length) return head + '<p class="small muted">Nenhum cartão repetido: nem idênticos, nem com a mesma pergunta (sem contar acento, maiúscula, pontuação e negrito).</p>';
+    return head + '<p class="small muted">Toque num grupo para ver os cartões completos (com imagem e vídeo) e escolher com qual ficar. O histórico fica sempre com o que tem mais revisões.</p>' +
+      '<div class="subpick" style="max-height:64vh">' +
+      (G.length ? '<p class="small muted sph">Idênticos (' + G.length + ')</p>' + (ok.length > 1 ? '<button class="btn sm" data-act="qdupall"' + B + '>' + (DUPS.busy ? 'Juntando…' : 'Juntar todos os ' + ok.length + ' sem conflito') + '</button>' : '') + G.slice(0, 200).map(function (gg, i) { return row('id', gg, i); }).join('') : '') +
+      (SQ.length ? '<p class="small muted sph">Mesma pergunta, resposta diferente (' + SQ.length + ')</p>' + SQ.slice(0, 200).map(function (gg, i) { return row('sq', gg, i); }).join('') : '') +
+      ((G.length > 200 || SQ.length > 200) ? '<p class="small muted">Mostrando os 200 primeiros de cada; resolva estes e procure de novo.</p>' : '') + '</div>';
   }
   var DUPS = { list: null, busy: false };
   function qCopyOpen(kind, per) { editing2 = { t: 'qcopy', kind: kind, per: per || 'new' }; confirmKey = ''; render(); }
@@ -4402,18 +4411,20 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       case 'qcopy': qCopyOpen(v, id || 'new'); return true;
       case 'qwt': (function () { var q = Q.get(+id); if (!q) return; q.wt = !q.wt; pQ([q.id]); toast(q.wt ? 'Marcada: ajeite em Questões › tema errado' : 'Desmarcada'); render(); })(); return true;
       case 'qwtfix': editing2 = { t: 'qwtfix' }; render(); return true;
-      case 'qdupfind': DUPS.list = dupGroups(); DUPS.sq = sameQGroups(); editing2 = { t: 'dups' }; render(); return true;
+      case 'qdupfind': DUPS.list = dupGroups(); DUPS.sq = sameQGroups(); DUPS.open = null; editing2 = { t: 'dups' }; render(); return true;
+      case 'qdupopen': (function () { var pr = String(v).split(':'); DUPS.open = { t: pr[0], i: +pr[1] }; render(); var sp = document.querySelector('.modal .sheet'); if (sp) sp.scrollTop = 0; })(); return true;
+      case 'qdupback': DUPS.open = null; render(); return true;
       case 'qdupkeep': (function () {
-          if (DUPS.busy) return; var pr = String(v).split(':'), g = DUPS.sq[+pr[0]]; if (!g) return;
+          if (DUPS.busy) return; var pr = String(v).split(':'), g = (pr[0] === 'id' ? DUPS.list : DUPS.sq)[+pr[1]]; if (!g) return;
           DUPS.busy = true; render();
-          keepChoice(g, +pr[1]).then(function (k) { DUPS.busy = false; DUPS.list = dupGroups(); DUPS.sq = sameQGroups(); render(); toast(k + ' ' + plural(k, 'cartão apagado', 'cartões apagados') + '; o histórico ficou no que restou'); }, function (e) { DUPS.busy = false; DUPS.sq = sameQGroups(); render(); toast('Não consegui (' + (e && e.message || 'erro') + ')'); });
+          keepChoice(g, +pr[2]).then(function (k) { DUPS.busy = false; DUPS.open = null; DUPS.list = dupGroups(); DUPS.sq = sameQGroups(); render(); toast(k + ' ' + plural(k, 'cartão apagado', 'cartões apagados') + '; o histórico ficou no que restou'); }, function (e) { DUPS.busy = false; DUPS.sq = sameQGroups(); render(); toast('Não consegui (' + (e && e.message || 'erro') + ')'); });
         })(); return true;
-      case 'qdupign': (function () { var g = DUPS.sq[+v]; if (!g) return; settings.dupIgn = (settings.dupIgn || []).concat([g.kf]).slice(-500); pSettings(['dupIgn']); DUPS.sq = sameQGroups(); render(); })(); return true;
+      case 'qdupign': (function () { var g = DUPS.sq[+v]; if (!g) return; settings.dupIgn = (settings.dupIgn || []).concat([g.kf]).slice(-500); pSettings(['dupIgn']); DUPS.open = null; DUPS.sq = sameQGroups(); render(); })(); return true;
       case 'qdupone': case 'qdupall': (function () {
           if (DUPS.busy) return; var L = act === 'qdupall' ? DUPS.list.filter(function (g) { return !g.conflict; }) : [DUPS.list[+v]].filter(Boolean);
           DUPS.busy = true; render(); var n = 0, ch = Promise.resolve();
           L.forEach(function (g, i) { ch = ch.then(function () { toast('Juntando ' + (i + 1) + ' de ' + L.length + '…'); return mergeGroup(g).then(function (k) { n += k; }); }); });
-          ch.then(function () { DUPS.busy = false; DUPS.list = dupGroups(); DUPS.sq = sameQGroups(); render(); toast(n + ' ' + plural(n, 'cartão repetido apagado', 'cartões repetidos apagados') + '; o histórico ficou no que restou'); }, function (e) { DUPS.busy = false; DUPS.list = dupGroups(); render(); toast('Não consegui juntar tudo (' + (e && e.message || 'erro') + ')'); });
+          ch.then(function () { DUPS.busy = false; DUPS.open = null; DUPS.list = dupGroups(); DUPS.sq = sameQGroups(); render(); toast(n + ' ' + plural(n, 'cartão repetido apagado', 'cartões repetidos apagados') + '; o histórico ficou no que restou'); }, function (e) { DUPS.busy = false; DUPS.list = dupGroups(); render(); toast('Não consegui juntar tudo (' + (e && e.message || 'erro') + ')'); });
         })(); return true;
       case 'qwtok': (function () { var q = Q.get(+id); if (!q) return; q.wt = false; pQ([q.id]); render(); })(); return true;
       case 'qaiopen': QV.aiOpen = !QV.aiOpen; var y5 = window.scrollY; render(); window.scrollTo(0, y5); return true;
@@ -5444,7 +5455,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '162 · 17/12';
+  var APPV = '163 · 17/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
