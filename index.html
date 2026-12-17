@@ -3155,6 +3155,36 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     });
     return out.sort(function (a, b) { return a.conflict - b.conflict || nkey(a.cards[0].f).localeCompare(nkey(b.cards[0].f)); });
   }
+  // Mesma pergunta (frente igual), resposta escrita diferente: quem decide é você. Cartões com imagem ou mídia na frente ficam de fora
+  // (ex.: 'ECG: qual o diagnóstico?' com traçados diferentes não é repetido).
+  function sameQGroups() {
+    var rc = {}; RL.forEach(function (e) { if (e) rc[e[0]] = (rc[e[0]] || 0) + 1; });
+    var ign = new Set(settings.dupIgn || []), m = new Map();
+    cards.forEach(function (c) {
+      if (c.m && (c.m.cz || c.m.cg || c.m.io)) return; if (c.hf || c.af) return;
+      var kf = nkey(c.f); if (!kf || kf === 'imagem' || ign.has(kf)) return;
+      (m.get(kf) || m.set(kf, []).get(kf)).push(c);
+    });
+    var out = [];
+    m.forEach(function (list, kf) {
+      if (list.length < 2) return;
+      var bs = new Set(list.map(function (c) { return nkey(c.b); })); if (bs.size < 2) return;
+      list.sort(function (a, b) { return (rc[b.id] || 0) - (rc[a.id] || 0) || a.id - b.id; });
+      out.push({ kf: kf, cards: list, rc: rc });
+    });
+    return out.sort(function (a, b) { return a.kf.localeCompare(b.kf); });
+  }
+  // Fica com o TEXTO (e mídia, baralho e posição) do escolhido, e com o HISTÓRICO do que tem mais revisões.
+  function keepChoice(g, ci) {
+    var ch = g.cards[ci], tgt = g.cards[0], others = g.cards.filter(function (c) { return c !== tgt; }), chain = Promise.resolve();
+    if (tgt !== ch) {
+      tgt.f = ch.f; tgt.b = ch.b; tgt.x = ch.x; tgt.src = ch.src;
+      ['f', 'b'].forEach(function (sd) { var k = 'h' + sd; chain = chain.then(function () { if (ch[k]) return getImg(ch.id + '_' + sd).then(function (im) { if (im) { tgt[k] = true; return putImg(tgt.id + '_' + sd, im); } }); if (tgt[k]) { tgt[k] = false; return putImg(tgt.id + '_' + sd, null); } }); });
+      ['af', 'ab'].forEach(function (sd) { chain = chain.then(function () { if (ch[sd]) return readMedia(ch.id + '_' + sd).then(function (d) { if (d) { tgt[sd] = true; AUDC.delete(tgt.id + '_' + sd); return putAudio(tgt.id + '_' + sd, d); } }); if (tgt[sd]) { tgt[sd] = false; return putAudio(tgt.id + '_' + sd, null); } }); });
+      chain = chain.then(function () { var did = dk(ch), idx = deckCards(did).indexOf(ch); moveCard(tgt, did, idx < 0 ? 0 : idx); });
+    }
+    return chain.then(function () { pBulk([tgt]); deleteCards(others.filter(function (o) { return o !== tgt && cards.has(o.id); })); return g.cards.length - 1; });
+  }
   function mergeGroup(g) {
     var p = g.cards[0], others = g.cards.slice(1), chain = Promise.resolve();
     others.forEach(function (o) {
@@ -3167,18 +3197,26 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     return chain.then(function () { pBulk([p]); deleteCards(others.filter(function (o) { return cards.has(o.id); })); return others.length; });
   }
   function dupsHtml() {
-    var G = DUPS.list || [], ok = G.filter(function (g) { return !g.conflict; });
+    var G = DUPS.list || [], ok = G.filter(function (g) { return !g.conflict; }), SQ = DUPS.sq || [];
     var line = function (c, i, g) { var n = g.rc[c.id] || 0, md = [c.hf || c.hb ? '🖼 imagem' : '', c.af || c.ab ? '🎬 mídia' : ''].filter(Boolean).join(' · ');
       return '<p class="small' + (i ? ' muted' : '') + '">' + (i ? 'Sai: ' : '<b>Fica:</b> ') + esc(deckPath(dk(c))) + ' · ' + n + ' ' + plural(n, 'revisão', 'revisões') + (md ? ' · ' + md : '') + '</p>'; };
     return '<div class="row between"><h2>Cartões repetidos</h2><button class="btn ghost" data-act="closemodal">Fechar</button></div>' +
-      (!G.length ? '<p class="small muted">Nenhum cartão repetido: não há dois cartões com a mesma frente e o mesmo verso (sem contar acento, maiúscula, pontuação e negrito).</p>' :
+      (!G.length ? '<p class="small muted">Nenhum cartão idêntico (mesma frente e mesmo verso).' + (SQ.length ? ' Mas há perguntas repetidas com resposta escrita de outro jeito, abaixo.' : '') + '</p>' :
       '<p class="small muted">Mesma frente e mesmo verso. Ao juntar, <b>fica o que tem mais revisões</b> (o histórico continua valendo) e ele recebe as imagens e os vídeos que só o outro tinha. O outro é apagado.</p>' +
       (ok.length > 1 ? '<button class="btn primary" data-act="qdupall"' + (DUPS.busy ? ' disabled' : '') + '>' + (DUPS.busy ? 'Juntando…' : 'Juntar todos os ' + ok.length + ' grupos') + '</button>' : '') +
       '<div class="subpick" style="max-height:56vh">' + G.slice(0, 60).map(function (g, gi) {
         return '<div class="qwtrow"><p class="small"><b>' + esc(plain(g.cards[0].f).replace(/\s+/g, ' ').slice(0, 140)) + '</b></p>' + g.cards.map(function (c, i) { return line(c, i, g); }).join('') +
           (g.conflict ? '<p class="small" style="color:var(--danger)">Mais de um tem imagem ou vídeo no mesmo lado: podem ser mídias diferentes (ex.: dois ECGs). Confira antes; ao juntar, fica só a do principal.</p>' : '') +
           '<button class="btn sm" data-act="qdupone" data-v="' + gi + '"' + (DUPS.busy ? ' disabled' : '') + '>' + (g.conflict ? 'Juntar mesmo assim' : 'Juntar') + '</button></div>';
-      }).join('') + (G.length > 60 ? '<p class="small muted">e mais ' + (G.length - 60) + ' grupos.</p>' : '') + '</div>');
+      }).join('') + (G.length > 60 ? '<p class="small muted">e mais ' + (G.length - 60) + ' grupos.</p>' : '') + '</div>') +
+      (SQ.length ? '<h2 style="margin-top:14px">Mesma pergunta, resposta diferente (' + SQ.length + ')</h2><p class="small muted">Escolha com qual <b>texto</b> ficar: o cartão fica com esse texto, imagem, baralho e posição, e com o <b>histórico</b> do que tem mais revisões. Os outros são apagados. Se forem cartões diferentes de propósito, toque em "São diferentes".</p>' +
+        '<div class="subpick" style="max-height:56vh">' + SQ.slice(0, 60).map(function (g, gi) {
+          return '<div class="qwtrow"><p class="small"><b>' + esc(plain(g.cards[0].f).replace(/\s+/g, ' ').slice(0, 140)) + '</b></p>' + g.cards.map(function (c, ci) {
+            var n = g.rc[c.id] || 0, b = plain(c.b).replace(/\s+/g, ' ');
+            return '<div style="border-left:3px solid var(--line);padding:4px 0 4px 10px;margin:4px 0"><p class="small">' + esc(b.length > 220 ? b.slice(0, 220) + '…' : b) + '</p><p class="small muted">' + esc(deckPath(dk(c))) + ' · ' + n + ' ' + plural(n, 'revisão', 'revisões') + (c.hb || c.ab ? ' · com imagem/mídia no verso' : '') + '</p>' +
+              '<button class="btn sm" data-act="qdupkeep" data-v="' + gi + ':' + ci + '"' + (DUPS.busy ? ' disabled' : '') + '>Ficar com este</button></div>';
+          }).join('') + '<button class="btn ghost sm" data-act="qdupign" data-v="' + gi + '">São diferentes (não mostrar de novo)</button></div>';
+        }).join('') + '</div>' : '');
   }
   var DUPS = { list: null, busy: false };
   function qCopyOpen(kind, per) { editing2 = { t: 'qcopy', kind: kind, per: per || 'new' }; confirmKey = ''; render(); }
@@ -4364,12 +4402,18 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       case 'qcopy': qCopyOpen(v, id || 'new'); return true;
       case 'qwt': (function () { var q = Q.get(+id); if (!q) return; q.wt = !q.wt; pQ([q.id]); toast(q.wt ? 'Marcada: ajeite em Questões › tema errado' : 'Desmarcada'); render(); })(); return true;
       case 'qwtfix': editing2 = { t: 'qwtfix' }; render(); return true;
-      case 'qdupfind': DUPS.list = dupGroups(); editing2 = { t: 'dups' }; render(); return true;
+      case 'qdupfind': DUPS.list = dupGroups(); DUPS.sq = sameQGroups(); editing2 = { t: 'dups' }; render(); return true;
+      case 'qdupkeep': (function () {
+          if (DUPS.busy) return; var pr = String(v).split(':'), g = DUPS.sq[+pr[0]]; if (!g) return;
+          DUPS.busy = true; render();
+          keepChoice(g, +pr[1]).then(function (k) { DUPS.busy = false; DUPS.list = dupGroups(); DUPS.sq = sameQGroups(); render(); toast(k + ' ' + plural(k, 'cartão apagado', 'cartões apagados') + '; o histórico ficou no que restou'); }, function (e) { DUPS.busy = false; DUPS.sq = sameQGroups(); render(); toast('Não consegui (' + (e && e.message || 'erro') + ')'); });
+        })(); return true;
+      case 'qdupign': (function () { var g = DUPS.sq[+v]; if (!g) return; settings.dupIgn = (settings.dupIgn || []).concat([g.kf]).slice(-500); pSettings(['dupIgn']); DUPS.sq = sameQGroups(); render(); })(); return true;
       case 'qdupone': case 'qdupall': (function () {
           if (DUPS.busy) return; var L = act === 'qdupall' ? DUPS.list.filter(function (g) { return !g.conflict; }) : [DUPS.list[+v]].filter(Boolean);
           DUPS.busy = true; render(); var n = 0, ch = Promise.resolve();
           L.forEach(function (g, i) { ch = ch.then(function () { toast('Juntando ' + (i + 1) + ' de ' + L.length + '…'); return mergeGroup(g).then(function (k) { n += k; }); }); });
-          ch.then(function () { DUPS.busy = false; DUPS.list = dupGroups(); render(); toast(n + ' ' + plural(n, 'cartão repetido apagado', 'cartões repetidos apagados') + '; o histórico ficou no que restou'); }, function (e) { DUPS.busy = false; DUPS.list = dupGroups(); render(); toast('Não consegui juntar tudo (' + (e && e.message || 'erro') + ')'); });
+          ch.then(function () { DUPS.busy = false; DUPS.list = dupGroups(); DUPS.sq = sameQGroups(); render(); toast(n + ' ' + plural(n, 'cartão repetido apagado', 'cartões repetidos apagados') + '; o histórico ficou no que restou'); }, function (e) { DUPS.busy = false; DUPS.list = dupGroups(); render(); toast('Não consegui juntar tudo (' + (e && e.message || 'erro') + ')'); });
         })(); return true;
       case 'qwtok': (function () { var q = Q.get(+id); if (!q) return; q.wt = false; pQ([q.id]); render(); })(); return true;
       case 'qaiopen': QV.aiOpen = !QV.aiOpen; var y5 = window.scrollY; render(); window.scrollTo(0, y5); return true;
@@ -5400,7 +5444,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '161 · 16/12';
+  var APPV = '162 · 17/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
@@ -5409,7 +5453,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<span class="lab">Prompts para a IA</span><div class="qgrid"><button class="btn" data-act="qcopy" data-v="prompt" data-id="zip">Copiar prompt .zip</button><button class="btn" data-act="qcopy" data-v="prompt" data-id="csv">Copiar prompt CSV</button>' +
       '<button class="btn qwide" data-act="qcopy" data-v="prompt" data-id="questoes">Copiar prompt: converter prova</button><button class="btn qwide" data-act="qcopy" data-v="prompt" data-id="criar">Copiar prompt: criar questões do material</button></div>' +
       '<p class="small muted">Flashcards: .zip para material com imagens ou mídia, CSV para só texto. Questões: converter transforma uma prova antiga (PDF + gabarito) em questões; criar faz questões novas a partir de uma aula ou apostila. Os dois de questões já levam a sua lista de temas.</p></div>';
-    h += '<div class="panel"><h2>Cartões repetidos</h2><p class="small muted">Procura cartões com a mesma frente e o mesmo verso em qualquer baralho (inclusive quando um deles tem imagem ou vídeo) e junta num só, mantendo o histórico.</p><button class="btn" data-act="qdupfind">Procurar repetidos</button></div>';
+    h += '<div class="panel"><h2>Cartões repetidos</h2><p class="small muted">Procura, em qualquer baralho, cartões idênticos (mesmo com imagem ou vídeo em um deles) e perguntas repetidas com a resposta escrita de outro jeito. Junta num só, mantendo o histórico.</p><button class="btn" data-act="qdupfind">Procurar repetidos</button></div>';
     h += '<div class="panel"><h2>Lista de todos os cartões</h2><p class="small muted">Buscar, filtrar por baralho, editar e mover vários cartões de uma vez.</p><button class="btn" data-act="nav" data-v="cards">Abrir lista de cartões</button></div>';
     h += '<div class="panel"><h2>Aparência</h2><div class="seg" role="group" aria-label="Tema">' +
       [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']].map(function (o) { return '<button data-act="theme" data-v="' + o[0] + '" aria-pressed="' + (thm === o[0]) + '">' + o[1] + '</button>'; }).join('') +
