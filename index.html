@@ -3246,6 +3246,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       'Os cartões abaixo são do meu app de flashcards. Marquei cada um para conferir: pode ter erro, estar confuso, longo, incompleto ou com a resposta entregue na frente.\n' +
       'Para cada cartão: confira o conteúdo com a literatura atual, corrija o que estiver errado e reescreva para ficar claro. Se juntar dois conceitos, divida. Mantenha a definição técnica no Verso e, se ajudar, explique em palavras simples na Extra com um exemplo curto.\n' +
       'O que me incomodou em cada um: (escreva aqui, opcional)\n' +
+      'ENTRE OS CARTÕES NOVOS: nenhum pode entregar a resposta de outro (nem na Frente, nem na Extra, nem no exemplo); cada um cobra um dado diferente, sem repetir. Prefira pergunta que exige raciocínio (caso clínico curto, \'qual a hipótese\', \'o que diferencia X de Y\') em vez de \'qual quadro tem como exemplo a frase...\'. O exemplo da Extra não pode ser a resposta de outro cartão.\n' +
       'SAÍDA: CSV num único bloco de código, com o cabeçalho exatamente: "Frente","Verso","Extra","Fonte","Grupo","Baralho","Depois_de","Substitui"\n' +
       '* Grupo e Baralho: copie do cartão original. Depois_de e Substitui: o id do original (ex.: c123) em todas as linhas que vierem dele; o app apaga o original ao importar.\n' +
       '* Cartões de omissão (com {{...}} na frente): mantenha o formato {{...}}.\n' +
@@ -3268,8 +3269,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var h = 'CARTÕES-PROBLEMA PARA DIVIDIR\n' +
       'Os cartões abaixo são do meu app de flashcards (repetição espaçada). Eu esqueço cada um com frequência. Para cada cartão:\n' +
       '1. Descubra por que ele está difícil: longo demais, lista grande, pergunta vaga, dois conceitos juntos, verso confuso ou confusão com outro conceito.\n' +
-      '2. Reescreva como 2 a 5 cartões menores, cada um cobrando UMA informação. Lista longa vira um cartão por item ou por subgrupo lógico, mais um cartão-gancho para a lista inteira (ex.: mnemônico) se ajudar.\n' +
+      '2. Reescreva como o MENOR número de cartões que resolva (em geral 2 ou 3, no máximo 5), cada um cobrando UMA informação. Não crie cartão só para dividir mais. Lista longa vira um cartão por item ou por subgrupo lógico, mais um cartão-gancho para a lista inteira (ex.: mnemônico) se ajudar.\n' +
       '3. Se o cartão já é curto e o problema é confundir com outro conceito, crie um cartão de diferencial (X vs Y) e reescreva o original mais claro.\n' +
+      'ENTRE OS CARTÕES NOVOS: nenhum pode entregar a resposta de outro (nem na Frente, nem na Extra, nem no exemplo); cada um cobra um dado diferente, sem repetir. Prefira pergunta que exige raciocínio (caso clínico curto, \'qual a hipótese\', \'o que diferencia X de Y\') em vez de \'qual quadro tem como exemplo a frase...\'. O exemplo da Extra não pode ser a resposta de outro cartão.\n' +
       'REGRAS: não invente informação que não está no cartão original; frente em forma de pergunta direta; verso curto; não entregue a resposta na frente. Deixe de fora os cartões marcados TEM IMAGEM.\n' +
       'SAÍDA: CSV num único bloco de código, com o cabeçalho exatamente: "Frente","Verso","Extra","Fonte","Grupo","Baralho","Depois_de","Substitui"\n' +
       '* Grupo e Baralho: copie do cartão original.\n' +
@@ -5457,7 +5459,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '165 · 18/12';
+  var APPV = '166 · 18/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
