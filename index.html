@@ -1990,15 +1990,8 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       out += '</div>' + (shown > DK.n ? '<button class="btn" data-act="deckmore" style="margin:8px 0">Mostrar mais (' + (shown - DK.n) + ')</button>' : '') + '</div>';
       return out;
     }
-    // Sem busca: separado por situação. Os em dia ficam recolhidos.
-    var due = [], nw = [], ok = [];
-    list.forEach(function (c, i) { (c.st ? (c.st.due <= now ? due : ok) : nw).push([c, i]); });
-    var sec = function (arr, lab, cls) { if (!arr.length) return ''; var h = '<div class="lsec' + (cls ? ' ' + cls : '') + '">' + lab + ' · ' + arr.length + '</div>'; arr.forEach(function (x) { if (shown++ < DK.n) h += item(x[0], x[1]); }); return h; };
-    out += sec(due, 'Para revisar agora', 'due') + sec(nw, 'Novos');
-    if (ok.length) {
-      if (DK.okOpen || (!due.length && !nw.length)) out += sec(ok, 'Em dia') + (due.length || nw.length ? '<button class="btn ghost sm" data-act="dkok" style="margin:6px 0">Recolher os em dia</button>' : '');
-      else out += '<button class="lsec lbtn" data-act="dkok">Em dia · ' + ok.length + ' <span class="muted">· mostrar</span></button>';
-    }
+    // Sem busca: todos na ordem do baralho (a situação de cada um aparece no selo à direita).
+    list.forEach(function (c, i) { if (shown++ < DK.n) out += item(c, i); });
     out += '</div>' + (shown > DK.n ? '<button class="btn" data-act="deckmore" style="margin:8px 0">Mostrar mais (' + (shown - DK.n) + ')</button>' : '') + '</div>';
     return out;
   }
@@ -5459,7 +5452,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '166 · 18/12';
+  var APPV = '167 · 19/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
