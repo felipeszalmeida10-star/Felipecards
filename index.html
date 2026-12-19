@@ -3610,7 +3610,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<div class="seg qmode"><button data-act="qmode" data-v="tema" aria-pressed="' + (md === 'tema') + '">Por tema</button><button data-act="qmode" data-v="prova" aria-pressed="' + (md === 'prova') + '">Por prova</button></div>';
     var nSel = md === 'tema' ? QV.area.length + QV.tm.length : QV.prova.length;
     var goBtns = (nSel ? '<p class="small">Marcadas: ' + esc(qFDesc()) + ' · <button class="linkbtn" data-act="qclear">limpar</button></p>' : '') +
-      '<div class="row"><span class="small muted" style="flex:none">Quantas:</span><div class="seg" style="flex:1">' + [10, 20, 30, 50].map(function (n) { return '<button data-act="qn" data-v="' + n + '" aria-pressed="' + (QV.n === n) + '">' + n + '</button>'; }).join('') + '</div></div>' +
+      '<div class="row"><span class="small muted" style="flex:none">Quantas:</span><div class="seg" style="flex:1">' + [10, 20, 30, 50, 100].map(function (n) { return '<button data-act="qn" data-v="' + n + '" aria-pressed="' + (QV.n === n) + '">' + n + '</button>'; }).join('') + '</div></div>' +
       '<button class="btn qgo" data-act="qstart" data-v="new"' + (L.nw.length ? '' : ' disabled') + '><span>Questões novas</span><span class="chip">' + L.nw.length + '</span></button>' +
       '<button class="btn qgo" data-act="qstart" data-v="sim"' + (L.all.length ? '' : ' disabled') + '><span>Simulado (sorteadas, inclui já feitas)</span><span class="chip">' + L.all.length + '</span></button>' +
       '<button class="btn qgo" data-act="qmsortgo"' + (L.all.length ? '' : ' disabled') + '><span>Modo prova (cronometrado)</span><span class="chip">⏱</span></button>';
@@ -5452,7 +5452,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '167 · 19/12';
+  var APPV = '168 · 19/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
