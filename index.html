@@ -1068,9 +1068,14 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (fuzz && !firstLv && settings.fuzz && days >= 4) days = fuzzDays(I, now, mxI);
     return examCap(dayStart(now + days * 864e5), now, pv, info);
   }
+  // Nota maior nunca vence antes da nota menor (o arredondamento para o dia, às 4h, podia fazer o 5 cair antes de um 4 contado em horas).
+  function dueOrd(st, lv, now, deckId, pv, due) {
+    for (var g = 1; g < lv; g++) due = Math.max(due, dueFor(review(st, g, now), now, 0, false, pv, deckId));
+    return due;
+  }
   function preview(st, lv, now, deckId) {
     if (!st) return dueFor(null, now, lv, false, true, deckId) - now;
-    return dueFor(review(st, lv, now), now, 0, false, true, deckId) - now;
+    return dueOrd(st, lv, now, deckId, true, dueFor(review(st, lv, now), now, 0, false, true, deckId)) - now;
   }
 
   /* ===================== Persistência ===================== */
@@ -2088,7 +2093,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       ns = { s: b.s, f: b.f, d: b.d, last: now, n: 1, l: lv === 1 ? 1 : 0 };
       due = dueFor(null, now, lv, false, false, dk(c));
     } else {
-      ns = review(c.st, lv, now); due = dueFor(ns, now, 0, true, false, dk(c));
+      ns = review(c.st, lv, now); due = dueOrd(c.st, lv, now, dk(c), false, dueFor(ns, now, 0, true, false, dk(c)));
     }
     ns.due = due; ns.lg = lv; c.st = ns;
     if (ST.rd) { ST.rd.done++; ST.rd.g[lv - 1]++; }
@@ -4649,6 +4654,18 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   }
   function studyScope() { return allInStudy() ? null : studySet(); }
   function avgSecs() { var a = [], i; for (i = RL.length - 1; i >= 0 && a.length < 300; i--) { var e = RL[i]; if (e && +e[4] > 0) a.push(+e[4]); } return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : 12; }
+  // Quantas respostas cada cartão costuma gerar no dia (do seu histórico): um novo volta várias vezes no 1º dia; uma revisão errada também volta.
+  var REPS = { n: -1, nw: 4, rv: 1.2 };
+  function repsPer() {
+    if (REPS.n === RL.length) return REPS;
+    var first = new Map(), cnt = new Map(), i, e;
+    for (i = 0; i < RL.length; i++) { e = RL[i]; if (!e) continue; var k = e[0] + '|' + dayKey(e[1]); if (!first.has(e[0])) first.set(e[0], k); cnt.set(k, (cnt.get(k) || 0) + 1); }
+    var fk = new Set(first.values()), nN = 0, nS = 0, rN = 0, rS = 0;
+    cnt.forEach(function (v, k) { if (fk.has(k)) { nN++; nS += v; } else { rN++; rS += v; } });
+    REPS = { n: RL.length, nw: nN >= 15 ? nS / nN : 4, rv: rN >= 30 ? rS / rN : 1.2 };
+    return REPS;
+  }
+  function estMin(due, news, plain) { var r = repsPer(); return (due * r.rv + news * r.nw + (plain || 0)) * avgSecs() / 60; }
   function fmtMin(m) { return m < 1 ? '<1 min' : m < 60 ? Math.round(m) + ' min' : (Math.round(m / 6) / 10 + ' h').replace('.', ','); }
   var GP = { id: null, q: '' };
   function openGroup(id) { if (GP.id !== id) { GP.id = id; GP.q = ''; } view = 'group'; render(); }
@@ -4669,7 +4686,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var out = '<div class="sbar"><button class="btn ghost" data-act="nav" data-v="home">← Início</button><span></span><button class="btn ghost" data-act="editg" data-id="' + esc(g.id) + '" aria-label="Editar grupo">⋯</button></div>' +
       '<div><p class="small muted">Grupo · ' + ds.length + ' ' + plural(ds.length, 'baralho', 'baralhos') + (g.ret || g.mx ? ' · retenção ' + Math.round((g.ret || settings.ret) * 100) + '%, máximo ' + fmtDaysShort(g.mx || settings.maxInt) : '') + (g.sep ? ' · separado do estudo geral, ' + (g.npd != null ? g.npd : settings.newPerDay) + ' novos/dia' : '') + (g.off && !g.sep ? ' · fora do Estudar geral (marque no Início para incluir)' : '') + '</p><h1 class="gh1">' + gAv(g, true) + '<span>' + esc(g.name) + '</span></h1></div>';
     out += '<div class="panel"><div class="stats"><div><b>' + pct1(mt ? mp / (5 * mt) * 100 : 0) + '%</b><span class="small muted">maestria</span></div>' +
-      '<div><b>' + (N ? fmtMin(N * avgSecs() / 60) : '—') + '</b><span class="small muted">tempo estimado</span></div>' +
+      '<div><b>' + (N ? fmtMin(estMin(sd, Math.min(sn, left))) : '—') + '</b><span class="small muted">tempo estimado</span></div>' +
       '<div><b' + (od ? ' style="color:var(--g2)"' : '') + '>' + sd + '</b><span class="small muted">pendentes</span></div></div>' +
       masteryRow(agg).replace('class="mrow"', 'class="mrow" style="padding:0"') +
       '<button class="btn primary show" data-act="studygrp" data-id="' + esc(g.id) + '"' + (N ? '' : ' disabled') + '>' + (N ? 'Estudar (' + N + ')' : nsel ? 'Tudo em dia' : 'Marque baralhos abaixo') + '</button>' +
@@ -5059,7 +5076,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
         '<div><span>Revisões pendentes</span><b' + (q.due.length ? ' style="color:var(--g2)"' : '') + '>' + q.due.length + '</b></div>' +
         '<div><span>Novos dentro do limite</span><b>' + q.news.length + '</b></div>' +
         (soon ? '<div><span>Voltam em minutos (errados agora)</span><b>' + soon + '</b></div>' : '') +
-        '<div><span>Tempo estimado restante</span><b>' + (more + soon ? fmtMin((more + soon) * avgSecs() / 60) : '—') + '</b></div>' +
+        '<div><span>Tempo estimado restante</span><b>' + (more + soon ? fmtMin(estMin(q.due.length + (ST.extra === 'ahead' ? q.ahead.length : 0), q.news.length, soon * Math.max(1, repsPer().nw - 1))) : '—') + '</b></div>' +
       '</div>';
     if (!more) out += '<p class="small muted">' + (soon ? 'Fila zerada por agora. Os que você acabou de ver voltam em minutos: aparecem quando você abrir de novo.' : 'Não há mais cards na fila' + (q.future < Infinity ? '; o próximo volta em ' + fmtMs(q.future - Date.now()) : '') + '.') + '</p>';
     out += '<div class="row wrap ckbtns" style="justify-content:center;width:100%">' +
@@ -5470,7 +5487,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '170 · 19/12';
+  var APPV = '172 · 19/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
