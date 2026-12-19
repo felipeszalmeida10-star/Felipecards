@@ -1990,9 +1990,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<button class="btn primary show" data-act="studyd" data-id="' + esc(d.id) + '">Estudar</button>' +
       '<label class="ck"><input type="checkbox" id="dk-in"' + (withKids(d.id).every(inStudy) ? ' checked' : '') + ' data-ind="' + (ks.length && withKids(d.id).some(inStudy) && !withKids(d.id).every(inStudy) ? 1 : 0) + '"><span>No seu estudo<br><span class="small muted">Entra no Estudar do início e do grupo.' + (ks.length ? ' Vale também para os sub-baralhos.' : '') + '</span></span></label></div>';
     if (!pd) {
-      var st2 = deckStats();
+      var st2 = deckStats(), ms2 = masteryStats();
       out += '<div class="row between"><h2>Sub-baralhos' + (ks.length ? ' (' + ks.length + ')' : '') + '</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="newsub" data-id="' + esc(d.id) + '">+ Novo</button><button class="btn sm" data-act="subpick" data-id="' + esc(d.id) + '">Mover para cá</button></div></div>' +
-        (ks.length ? '<div class="panel" style="padding:4px 0">' + ks.map(function (k0, i) { var x = st2.get(k0.id); return '<div class="drow"' + (i ? '' : ' style="border-top:0"') + '><input type="checkbox" class="dsel" data-id="' + esc(k0.id) + '"' + (inStudy(k0.id) ? ' checked' : '') + ' aria-label="Incluir ' + esc(k0.name) + ' no estudo"><button class="nm" data-act="opendeck" data-id="' + esc(k0.id) + '"><span style="display:block;overflow:hidden;text-overflow:ellipsis">' + esc(k0.name) + '</span><span class="small muted" style="font-weight:400">' + (x.t - x.n) + '/' + x.t + ' estudados</span></button>' + chips(0, x.d) + '</div>'; }).join('') + '</div>' :
+        (ks.length ? '<div class="panel" style="padding:4px 0">' + ks.map(function (k0, i) { var x = st2.get(k0.id); return '<div class="drow"' + (i ? '' : ' style="border-top:0"') + '><input type="checkbox" class="dsel" data-id="' + esc(k0.id) + '"' + (inStudy(k0.id) ? ' checked' : '') + ' aria-label="Incluir ' + esc(k0.name) + ' no estudo"><button class="nm" data-act="opendeck" data-id="' + esc(k0.id) + '"><span style="display:block;overflow:hidden;text-overflow:ellipsis">' + esc(k0.name) + '</span><span class="small muted" style="font-weight:400">' + (x.t - x.n) + '/' + x.t + ' estudados</span></button>' + chips(0, x.d) + '</div>' + masteryRow(ms2.get(k0.id)).replace('class="mrow"', 'class="mrow deck"'); }).join('') + '</div>' :
           '<p class="small muted">Crie sub-baralhos aqui ou mova outros baralhos deste grupo para dentro deste (ex.: Diabetes › Tratamento, Complicações). O Estudar deste baralho inclui os de dentro.</p>');
     }
     out += '<div class="row between"><h2>Cartões (' + list.length + ')</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="addtype" data-id="' + esc(d.id) + '">+ Cartão</button>' + (list.length ? '<button class="btn sm" data-act="deckbrowse" data-v="0">Ver cartões</button>' : '') + '</div></div>';
@@ -5487,7 +5487,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '172 · 19/12';
+  var APPV = '173 · 19/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
