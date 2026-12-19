@@ -1707,6 +1707,24 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     if (moved.length) pStates(moved);
     return moved.length;
   }
+  // Recalcula a data dos cartões já estudados com a retenção atual (a do grupo, se tiver; respeita prova e intervalo máximo).
+  // Conta a partir da última revisão. Cartões em aprendizado (intervalo menor que 1 dia) ficam como estão.
+  function reschedRet(dry) {
+    var now = Date.now(), today = dayStart(now), infoM = new Map(), moved = [], up = 0, down = 0;
+    cards.forEach(function (c) {
+      var st = c.st; if (!st || !st.last || st.due - st.last < 864e5) return;
+      var k = dk(c); if (!infoM.has(k)) infoM.set(k, examInfo(k, now)); var info = infoM.get(k);
+      var I = Math.min(solve(st, retFor(info, k), W), maxIntFor(k)); if (!isFinite(I) || I < 0) return;
+      var nd = dayStart(st.last + Math.max(1, Math.round(I)) * 864e5);
+      if (nd < today) nd = today;
+      nd = examCap(nd, now, true, info);
+      if (dayStart(nd) === dayStart(st.due)) return;
+      if (nd < st.due) down++; else up++;
+      if (!dry) { st.due = nd; moved.push(c); } else moved.push(c);
+    });
+    if (!dry && moved.length) pStates(moved);
+    return { n: moved.length, sooner: down, later: up };
+  }
   function ymd(ts) { var d = new Date(ts); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function examDays(e, now) { return Math.max(0, Math.round((dayStart(e.ts) - dayStart(now)) / 864e5)); }
   function examWhen(e, now) { var n = examDays(e, now); return n === 0 ? 'hoje' : n === 1 ? 'amanhã' : 'em ' + n + ' dias'; }
@@ -5452,7 +5470,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '168 · 19/12';
+  var APPV = '170 · 19/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
@@ -5469,8 +5487,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<span class="lab">Cor do app</span><div class="accs" role="radiogroup" aria-label="Cor do app">' + ACCENTS.map(function (a) { var on = (settings.accent || 'azul') === a[0]; return '<button data-act="accent" data-v="' + a[0] + '" role="radio" aria-checked="' + on + '"' + (on ? ' class="on"' : '') + '><i style="background:linear-gradient(135deg,' + a[2] + ' 50%,' + a[3] + ' 50%)"></i><span>' + a[1] + '</span></button>'; }).join('') + '</div>' +
       '<label class="ck"><input type="checkbox" id="numlist"' + (settings.numList !== false ? ' checked' : '') + '><span>Numerar os itens da resposta<br><span class="small muted">Itens separados por ponto e vírgula aparecem como 1., 2., 3.</span></span></label></div>';
     h += '<div class="panel"><h2>Agendamento</h2>' +
-      '<label class="f"><span class="row between"><span>Retenção desejada</span><b class="mono" id="retv">' + Math.round(settings.ret * 100) + '%</b></span><input type="range" id="ret" min="0.7" max="0.97" step="0.01" value="' + settings.ret + '"></label>' +
-      '<p class="small muted">Mais alto = intervalos menores e mais revisões. 90% é o padrão do FSRS.</p>' +
+      '<label class="f"><span>Retenção desejada</span><select id="ret">' + (function () { var cur = Math.round(settings.ret * 100), o = ''; for (var x = 70; x <= 97; x++) o += '<option value="' + (x / 100) + '"' + (x === cur ? ' selected' : '') + '>' + x + '%' + (x === 90 ? ' (padrão)' : '') + '</option>'; return o; })() + '</select></label>' +
+      '<p class="small muted">Mais alto = intervalos menores e mais revisões. 90% é o padrão do FSRS. Mudar a retenção vale para as próximas notas; para refazer as datas dos cartões já estudados, use o botão abaixo.</p>' +
+      '<button class="btn" data-act="reschedret" style="margin-bottom:12px">' + (confirmKey === 'reschedret' ? (function () { var r = reschedRet(true); return r.n ? 'Confirmar: ' + r.n + ' ' + plural(r.n, 'cartão muda', 'cartões mudam') + ' (' + r.sooner + ' ' + plural(r.sooner, 'adianta', 'adiantam') + ', ' + r.later + ' ' + plural(r.later, 'adia', 'adiam') + ')' : 'Nenhum cartão precisa mudar'; })() : 'Reagendar cartões já estudados pela retenção atual') + '</button>' +
       '<label class="f"><span>Cartões novos por dia</span><input type="number" id="npd" min="0" max="500" value="' + settings.newPerDay + '" inputmode="numeric"></label>' +
       '<label class="f"><span>Cards por rodada (sessão)</span><select id="rsz">' +
         [[10, '10 cards'], [20, '20 cards'], [30, '30 cards'], [50, '50 cards'], [0, 'Todos da fila']].map(function (o) { return '<option value="' + o[0] + '"' + (settings.roundSize === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
@@ -6292,6 +6311,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       case 'deckmore': DK.n += 200; render(); break;
       case 'deckbrowse': confirmKey = ''; startBrowse(+v); break;
       case 'dkok': DK.okOpen = !DK.okOpen; render(); break;
+      case 'reschedret': if (confirmKey !== 'reschedret') { confirmKey = 'reschedret'; render(); } else { confirmKey = ''; var rr = reschedRet(false); render(); toast(rr.n ? rr.n + ' ' + plural(rr.n, 'cartão reagendado', 'cartões reagendados') + ' pela retenção de agora' : 'Nenhum cartão precisava mudar'); } break;
       case 'brback': goBack(); break;
       case 'brrev': if (!BR.shown) { BR.shown = true; BR.anim = 'ans'; render(); requestAnimationFrame(revealScroll); } break;
       case 'brdel':
@@ -6478,7 +6498,6 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     else if (t.id === 'typ') { ST.typed = t.value; }
     else if (t.id === 'g-tts' || t.id === 'g-ttsb') { voicePickers(t.id); }
     else if (t.id === 'ed-f') { var cpv = document.getElementById('czprev'); if (cpv) cpv.innerHTML = czPrev(t.value); var cjb = document.querySelector('[data-act="czjoin"]'); if (cjb) cjb.disabled = !hasCz(t.value); }
-    else if (t.id === 'ret') { document.getElementById('retv').textContent = Math.round(t.value * 100) + '%'; }
   });
   onBoth('change', function (ev) {
     var t = ev.target, id = t.id || '';
