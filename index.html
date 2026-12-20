@@ -5487,7 +5487,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '173 · 19/12';
+  var APPV = '174 · 19/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
@@ -6068,12 +6068,16 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   // iPhone: com o teclado aberto, a janela (modal) acompanha a área visível em vez de ficar escondida atrás do teclado.
   function fitModal() {
     var vv = window.visualViewport, m = document.querySelector('#modal .modal'); if (!m) return;
-    if (!vv || vv.height >= window.innerHeight - 40) { m.style.top = ''; m.style.height = ''; m.style.bottom = ''; return; }
+    var sh0 = m.querySelector('.sheet');
+    if (!vv || vv.height >= window.innerHeight - 40) { m.style.top = ''; m.style.height = ''; m.style.bottom = ''; if (sh0) sh0.style.maxHeight = ''; return; }
     m.style.top = vv.offsetTop + 'px'; m.style.height = vv.height + 'px'; m.style.bottom = 'auto';
     var sh = m.querySelector('.sheet'), a = document.activeElement; if (sh) sh.style.maxHeight = (vv.height - 8) + 'px';
     if (a && sh && sh.contains(a) && a.scrollIntoView) try { a.scrollIntoView({ block: 'nearest' }); } catch (e) {}
   }
   if (window.visualViewport) { window.visualViewport.addEventListener('resize', fitModal); window.visualViewport.addEventListener('scroll', fitModal); }
+  // Android: o teclado fecha e a janela volta ao tamanho depois; confere de novo para a janela não ficar cortada.
+  window.addEventListener('resize', function () { fitModal(); setTimeout(fitModal, 300); });
+  document.addEventListener('focusout', function () { setTimeout(fitModal, 350); });
   function postRender() {
     ioWire(); fitModal();
     if (editing2 && editing2.t === 'grp') voicePickers('');
