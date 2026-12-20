@@ -1990,7 +1990,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<div class="panel"><div class="stats"><div><b>' + studied + '/' + tot + '</b><span class="small muted">estudados</span></div><div><b' + (due ? ' style="color:var(--g2)"' : '') + '>' + due + '</b><span class="small muted">pendentes</span></div><div><b>' + pct1(mt ? mp / (5 * mt) * 100 : 0) + '%</b><span class="small muted">maestria</span></div></div>' +
       masteryRow(ms).replace('class="mrow"', 'class="mrow" style="padding:0"') +
       (function () { if (!ks.length) return '<button class="btn primary show" data-act="studyd" data-id="' + esc(d.id) + '">Estudar</button>'; var on = famIds(d.id).filter(inStudy); return '<button class="btn primary show" data-act="studyd" data-id="' + esc(d.id) + '"' + (on.length ? '' : ' disabled') + '>' + (on.length ? 'Estudar' + (on.length < famIds(d.id).length ? ' (' + on.length + ' de ' + famIds(d.id).length + ' marcados)' : '') : 'Marque sub-baralhos abaixo') + '</button>'; })() +
-      '<label class="ck"><input type="checkbox" id="dk-in"' + (famIds(d.id).every(inStudy) ? ' checked' : '') + ' data-ind="' + (ks.length && famIds(d.id).some(inStudy) && !famIds(d.id).every(inStudy) ? 1 : 0) + '"><span>No seu estudo<br><span class="small muted">Entra no Estudar do início e do grupo.' + (ks.length ? ' Marca ou desmarca todos os sub-baralhos; o Estudar daqui usa só os marcados.' : '') + '</span></span></label></div>';
+      '<label class="ck"><input type="checkbox" id="dk-in"' + ((ks.length ? famIds(d.id).some(inStudy) && !d.off : inStudy(d.id)) ? ' checked' : '') + ' data-ind="' + (ks.length && !d.off && famIds(d.id).some(inStudy) && !famIds(d.id).every(inStudy) ? 1 : 0) + '"><span>No seu estudo<br><span class="small muted">Entra no Estudar do início e do grupo.' + (ks.length ? ' Desmarcado, os sub-baralhos saem do estudo mas guardam quais estavam marcados; o Estudar daqui usa só os marcados.' : '') + '</span></span></label></div>';
     if (!pd) {
       var st2 = deckStats(), ms2 = masteryStats();
       out += '<div class="row between"><h2>Sub-baralhos' + (ks.length ? ' (' + ks.length + ')' : '') + '</h2><div class="row" style="gap:6px"><button class="btn sm" data-act="newsub" data-id="' + esc(d.id) + '">+ Novo</button><button class="btn sm" data-act="subpick" data-id="' + esc(d.id) + '">Mover para cá</button></div></div>' +
@@ -4645,10 +4645,19 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function sepDeck(id) { var g = grpOfDeck(id); return !!(g && g.sep); }
   function hasSep() { return settings.groups.some(function (g) { return g.sep; }); }
   // Grupo desmarcado no Início (g.off): sai do Estudar geral, mas os baralhos marcados dentro dele continuam marcados (como no Brainscape).
-  function offDeck(id) { var g = grpOfDeck(id); return !!(g && g.off); }
+  function offDeck(id) { var g = grpOfDeck(id); return !!(g && g.off) || parOff(id); }
+  // Baralho de cima desmarcado (d.off): os de dentro saem do estudo, mas continuam marcados (igual ao grupo).
+  function parOff(id) { var d = deck(id), pd = d && d.par ? deck(d.par) : null; return !!(pd && pd.off); }
   function inMix(id) { return inStudy(id) && !sepDeck(id) && !offDeck(id); }
   function studySet() { return new Set(settings.studySel.filter(function (id) { return !sepDeck(id) && !offDeck(id); })); }
-  function allInStudy() { return !hasSep() && !settings.groups.some(function (g) { return g.off; }) && settings.decks.every(function (d) { return inStudy(d.id); }); }
+  function allInStudy() { return !hasSep() && !settings.groups.some(function (g) { return g.off; }) && settings.decks.every(function (d) { return inStudy(d.id) && !d.off; }); }
+  // Como o grupo: desmarcar o baralho de cima tira os de dentro do estudo sem perder quais estavam marcados; marcar de novo devolve a mesma seleção.
+  function parToggle(pid, on) {
+    var pd = deck(pid); if (!pd) return; var fam = famIds(pid), nOn = fam.filter(inStudy).length;
+    if (!on) pd.off = true; else { delete pd.off; if (!nOn) { setStudy(fam, true); nOn = fam.length; } }
+    touchSettings(['decks']); render();
+    toast(pd.name + (on ? ' no estudo' + (nOn < fam.length ? ' (' + nOn + ' de ' + fam.length + ' sub-baralhos)' : '') : ' fora do estudo · os sub-baralhos continuam marcados'));
+  }
   function setStudy(ids, on) {
     var s0 = new Set(settings.studySel); ids.forEach(function (id) { if (on) s0.add(id); else s0.delete(id); });
     settings.studySel = settings.decks.map(function (d) { return d.id; }).filter(function (id) { return s0.has(id); });
@@ -4671,7 +4680,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
   function fmtMin(m) { return m < 1 ? '<1 min' : m < 60 ? Math.round(m) + ' min' : (Math.round(m / 6) / 10 + ' h').replace('.', ','); }
   var GP = { id: null, q: '' };
   function openGroup(id) { if (GP.id !== id) { GP.id = id; GP.q = ''; } view = 'group'; render(); }
-  function groupStudyIds(gid) { return decksOf(gid).filter(function (d) { return inStudy(d.id); }).map(function (d) { return d.id; }); }
+  function groupStudyIds(gid) { return decksOf(gid).filter(function (d) { return inStudy(d.id) && !parOff(d.id); }).map(function (d) { return d.id; }); }
   var GCOL = ['#0a6f86', '#2a86c6', '#6b4fbf', '#a3247f', '#d2463a', '#e8622a', '#c99a12', '#4f9a3a', '#56666f'];
   function gAv(g, big) {
     var col = g.col || GCOL[0], inner = g.img ? '<img src="' + esc(g.img) + '" alt="">' : g.emo ? '<span class="ge">' + esc(g.emo) + '</span>' : '<span class="gl">' + esc((g.name || '?').trim().charAt(0).toUpperCase()) + '</span>';
@@ -4682,7 +4691,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     normDay();
     var g = group(GP.id); if (!g) { view = 'home'; return vHome(); }
     var ds = decksOf(g.id), st = deckStats(), ms = masteryStats(), left = newBudget(g.sep ? g.id : null), agg = [0, 0, 0, 0, 0, 0], sn = 0, sd = 0, nsel = 0;
-    ds.forEach(function (d) { addCounts(agg, ms.get(d.id)); if (inStudy(d.id)) { nsel++; var x = st.get(d.id); sn += x.n; sd += x.d; } });
+    ds.forEach(function (d) { addCounts(agg, ms.get(d.id)); if (inStudy(d.id) && !parOff(d.id)) { nsel++; var x = st.get(d.id); sn += x.n; sd += x.d; } });
     var selIds = new Set(groupStudyIds(g.id)), od = overdueN(selIds), N = sd + Math.min(sn, left);
     var mp = 0, mt = 0; for (var i = 0; i < 6; i++) { mt += agg[i]; if (i) mp += agg[i] * i; }
     var out = '<div class="sbar"><button class="btn ghost" data-act="nav" data-v="home">← Início</button><span></span><button class="btn ghost" data-act="editg" data-id="' + esc(g.id) + '" aria-label="Editar grupo">⋯</button></div>' +
@@ -4723,10 +4732,10 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       var all = [d].concat(ks), agg = [0, 0, 0, 0, 0, 0], tN = 0, tT = 0, nN = 0, nD = 0, nOn = 0;
       var fam = famIds(d.id);
       all.forEach(function (x0) { var x = st.get(x0.id), on = inStudy(x0.id) && fam.indexOf(x0.id) >= 0; addCounts(agg, ms.get(x0.id)); tN += x.n; tT += x.t; nD += x.d; if (on) { nOn++; nN += x.n; } });
-      var open = !!GO[d.id], allOn = nOn === fam.length;
-      out += '<div class="drow prow' + (open ? ' open' : '') + '" id="pr-' + esc(d.id) + '"' + (k ? '' : ' style="border-top:0"') + '><input type="checkbox" class="psel" data-id="' + esc(d.id) + '"' + (allOn ? ' checked' : '') + ' data-ind="' + (nOn && !allOn ? 1 : 0) + '" aria-label="Incluir ' + esc(d.name) + ' e os sub-baralhos no estudo">' +
+      var open = !!GO[d.id], pOn = nOn > 0 && !d.off, allOn = pOn && nOn === fam.length; if (d.off) nN = 0;
+      out += '<div class="drow prow' + (open ? ' open' : '') + '" id="pr-' + esc(d.id) + '"' + (k ? '' : ' style="border-top:0"') + '><input type="checkbox" class="psel" data-id="' + esc(d.id) + '"' + (pOn ? ' checked' : '') + ' data-ind="' + (pOn && !allOn ? 1 : 0) + '" aria-label="Incluir ' + esc(d.name) + ' e os sub-baralhos no estudo">' +
         '<button class="subtg" data-act="subtg" data-id="' + esc(d.id) + '" aria-expanded="' + open + '" aria-label="Abrir ou fechar ' + esc(d.name) + '"><span class="chv">›</span></button>' +
-        '<button class="nm" data-act="opendeck" data-id="' + esc(d.id) + '"><span style="display:block;overflow:hidden;text-overflow:ellipsis">' + esc(d.name) + '</span><span class="small muted" style="font-weight:400">' + ks.length + ' ' + plural(ks.length, 'sub-baralho', 'sub-baralhos') + ' · ' + (tT - tN) + '/' + tT + ' estudados</span></button>' +
+        '<button class="nm" data-act="opendeck" data-id="' + esc(d.id) + '"><span style="display:block;overflow:hidden;text-overflow:ellipsis">' + esc(d.name) + '</span><span class="small muted" style="font-weight:400">' + ks.length + ' ' + plural(ks.length, 'sub-baralho', 'sub-baralhos') + ' · ' + (tT - tN) + '/' + tT + ' estudados' + (d.off && nOn ? ' · fora do estudo (' + nOn + ' marcados dentro)' : '') + '</span></button>' +
         chips(Math.min(nN, left), nD) + '</div>' + masteryRow(agg).replace('class="mrow"', 'class="mrow deck"');
       out += '<div class="sub' + (open ? ' open' : '') + '" id="sub-' + esc(d.id) + '"><div class="subin">' + ks.map(function (x) { return deckRow(x, false, true); }).join('') + '</div></div>';
     });
@@ -5491,7 +5500,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '175 · 19/12';
+  var APPV = '176 · 19/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
@@ -6559,9 +6568,9 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     else if (id === 'numlist') { settings.numList = t.checked; pSettings(['numList']); render(); }
     else if (id === 'gp-all' && GP.id) { setStudy(decksOf(GP.id).map(function (d) { return d.id; }), t.checked); render(); }
-    else if (t.classList && t.classList.contains('dsel')) { setStudy([t.getAttribute('data-id')], t.checked); render(); }
-    else if (t.classList && t.classList.contains('psel')) { setStudy(famIds(t.getAttribute('data-id')), t.checked); render(); }
-    else if (id === 'dk-in' && DK.id) { setStudy(famIds(DK.id), t.checked); render(); toast(t.checked ? 'Baralho no seu estudo' : 'Baralho fora do seu estudo'); }
+    else if (t.classList && t.classList.contains('dsel')) { var did0 = t.getAttribute('data-id'), dd0 = deck(did0), pd0 = dd0 && dd0.par ? deck(dd0.par) : null; setStudy([did0], t.checked); if (t.checked && pd0 && pd0.off) { delete pd0.off; touchSettings(['decks']); } render(); }
+    else if (t.classList && t.classList.contains('psel')) { parToggle(t.getAttribute('data-id'), t.checked); }
+    else if (id === 'dk-in' && DK.id) { if (kidsOf(DK.id).length) parToggle(DK.id, t.checked); else { setStudy([DK.id], t.checked); render(); toast(t.checked ? 'Baralho no seu estudo' : 'Baralho fora do seu estudo'); } }
     else if (id === 'ex-all' && editing2) { syncExam(); editing2.all = t.checked; render(); }
     else if (id === 'ex-boost' && editing2) { editing2.boost = t.checked; }
     else if (t.classList && t.classList.contains('exsc') && editing2) {
