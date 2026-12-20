@@ -4697,7 +4697,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     var out = '<div class="sbar"><button class="btn ghost" data-act="nav" data-v="home">← Início</button><span></span><button class="btn ghost" data-act="editg" data-id="' + esc(g.id) + '" aria-label="Editar grupo">⋯</button></div>' +
       '<div><p class="small muted">Grupo · ' + ds.length + ' ' + plural(ds.length, 'baralho', 'baralhos') + (g.ret || g.mx ? ' · retenção ' + Math.round((g.ret || settings.ret) * 100) + '%, máximo ' + fmtDaysShort(g.mx || settings.maxInt) : '') + (g.sep ? ' · separado do estudo geral, ' + (g.npd != null ? g.npd : settings.newPerDay) + ' novos/dia' : '') + (g.off && !g.sep ? ' · fora do Estudar geral (marque no Início para incluir)' : '') + '</p><h1 class="gh1">' + gAv(g, true) + '<span>' + esc(g.name) + '</span></h1></div>';
     out += '<div class="panel"><div class="stats"><div><b>' + pct1(mt ? mp / (5 * mt) * 100 : 0) + '%</b><span class="small muted">maestria</span></div>' +
-      '<div><b>' + (N ? fmtMin(estMin(sd, Math.min(sn, left))) : '—') + '</b><span class="small muted">tempo estimado</span></div>' +
+      (function () { if (!N) return '<div><b>—</b><span class="small muted">tempo estimado</span></div>'; var gs = new Set(groupStudyIds(g.id)), e = estLive(gs, sd, Math.min(sn, left)), r = Math.min(sn, left) && sd ? estLive(gs, sd, 0) : null; return '<div><b>' + fmtMin(e.m) + '</b><span class="small muted">tempo estimado' + (r ? '<br>' + fmtMin(r.m) + ' só de revisões' : '') + (e.k ? '<br>+' + e.k + ' ' + plural(e.k, 'volta', 'voltam') + ' nesse tempo' : '') + '</span></div>'; })() +
       '<div><b' + (od ? ' style="color:var(--g2)"' : '') + '>' + sd + '</b><span class="small muted">pendentes</span></div></div>' +
       masteryRow(agg).replace('class="mrow"', 'class="mrow" style="padding:0"') +
       '<button class="btn primary show" data-act="studygrp" data-id="' + esc(g.id) + '"' + (N ? '' : ' disabled') + '>' + (N ? 'Estudar (' + N + ')' : nsel ? 'Tudo em dia' : 'Marque baralhos abaixo') + '</button>' +
@@ -4828,7 +4828,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
       '<div class="count"><span class="lab">Revisões</span><b>' + td + '</b>' + (odSel ? '<span class="small" style="color:var(--g2)">' + odSel + ' ' + plural(odSel, 'atrasada', 'atrasadas') + '</span>' : '') + '</div></div></div>' +
       '<div class="hmeta"><span>🔥 <b>' + skH.cur + '</b> ' + plural(skH.cur, 'dia seguido', 'dias seguidos') + '</span><span>⏱ <b>' + minT + '</b> estudado hoje' +
       (tdN || tdQ ? ' · ' + [tdN ? tdN + ' ' + plural(tdN, 'cartão', 'cartões') : '', tdQ ? tdQ + ' ' + plural(tdQ, 'questão', 'questões') : ''].filter(Boolean).join(', ') : '') + '</span>' +
-      (remT ? '<span>⏳ <b>~' + fmtMin(estMin(td, newN)) + '</b> estimado para o que falta</span>' : '') + '</div>' +
+      (function () { if (!remT) return ''; var ss = studySet(), e = estLive(ss, td, newN), r = newN && td ? estLive(ss, td, 0) : null; return '<span>⏳ <b>~' + fmtMin(e.m) + '</b> estimado para o que falta' + (r ? ' · <b>~' + fmtMin(r.m) + '</b> só de revisões' : '') + (e.k ? ' (inclui ' + e.k + ' que ' + plural(e.k, 'volta', 'voltam') + ' nesse tempo)' : '') + '</span>'; })() + '</div>' +
       (settings.noNew === settings.day ? '<div class="row between nonew"><span class="small" style="color:var(--g2)">Novos pausados hoje · amanhã volta ao normal</span><button class="btn sm" data-act="nonew">Reativar</button></div>'
         : tn ? '<div class="row" style="justify-content:flex-end"><button class="btn ghost sm" data-act="nonew">Sem novos hoje</button></div>' : '') +
       '<button class="btn primary show" data-act="studyall"' + (studySet().size ? '' : ' disabled') + '>' + (!studySet().size ? 'Nenhum baralho no estudo' : any ? 'Estudar' : 'Tudo em dia') + '</button>' +
@@ -5103,6 +5103,17 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
 
   /* ===================== Progresso ===================== */
   // Atrasadas: venceram antes do dia de hoje (o dia do app vira às 4h).
+  // Cartões que ainda não venceram mas voltam antes de o dia virar (ex.: errou há pouco e volta em algumas horas).
+  // Tempo estimado "vivo": soma os cartões que ainda não venceram mas voltam DENTRO do próprio tempo estimado
+  // (ex.: estimativa de 40 min → entra o que volta nos próximos 40 min). Como isso aumenta o tempo, refaz até estabilizar.
+  function estLive(sel, due, news) {
+    var now = Date.now(), ds = [];
+    cards.forEach(function (c) { if (c.st && c.st.due > now && (!sel || sel.has(dk(c)))) ds.push(c.st.due - now); });
+    ds.sort(function (a, b) { return a - b; });
+    var k = 0, m = estMin(due, news);
+    for (var it = 0; it < 50; it++) { var lim = m * 6e4, k2 = k; while (k2 < ds.length && ds[k2] <= lim) k2++; if (k2 === k) break; k = k2; m = estMin(due + k, news); }
+    return { m: m, k: k };
+  }
   function overdueN(sel) { var t = dayStart(Date.now()), n = 0; cards.forEach(function (c) { if (c.st && c.st.due < t && (!sel || sel.has(dk(c)))) n++; }); return n; }
   var WD = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], MO = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   // Séries por período: 7 ou 30 dias (por dia) ou 12 meses (por mês). Retorna revisões e minutos por barra.
@@ -5500,7 +5511,7 @@ body.focus #app > article.card { min-height: max(220px, calc(100vh - 200px)); mi
     }
     return h;
   }
-  var APPV = '176 · 19/12';
+  var APPV = '179 · 19/12';
   function vSettings() {
     var thm = appTheme();
     var since = rlCount - settings.lastOptCount, nextIn = Math.max(500 - rlCount, 500 - since, 0);
